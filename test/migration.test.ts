@@ -2,6 +2,7 @@ import { env } from 'cloudflare:workers';
 import { beforeEach, expect, test } from 'vitest';
 import first from '../db/migrations/0001_usuarios.sql?raw';
 import second from '../db/migrations/0002_perfiles.sql?raw';
+import undo from '../db/vuelta-atras.sql?raw';
 import v1 from './fixtures/schema-v1.sql?raw';
 import { api, dropAll, resetDb, statements } from './helpers';
 
@@ -72,6 +73,15 @@ test('aplicarla dos veces falla y no cambia nada', async () => {
   const before = await rows('SELECT * FROM sets');
   await expect(run(migration)).rejects.toThrow();
   expect(await rows('SELECT * FROM sets')).toEqual(before);
+});
+
+test('la vuelta atrás deja la base lista para restaurar la copia anterior', async () => {
+  const before = await schemaNow();
+  await run(migration);
+  await run(undo);
+  expect(await schemaNow()).toEqual([]);
+  await seedV1();
+  expect(await schemaNow()).toEqual(before);
 });
 
 test('si se pierde una fila al copiar, se detiene y la base queda como estaba', async () => {

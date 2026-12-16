@@ -1,7 +1,7 @@
 # gym-app
 
 PWA de entrenamiento de fuerza para un grupo cerrado de amigos. React + Vite + Tailwind en el móvil, Cloudflare Worker + D1 como copia en la nube.
-Fases 1 a 3 hechas; falta el despliegue (Fase 4).
+Cada persona tiene su cuenta y sus datos. El paso a producción está en `docs/usuarios-despliegue.md`.
 
 ## Probar en local
 
