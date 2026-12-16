@@ -1,6 +1,6 @@
 import type { SyncCursor, SyncResponse, TableName } from '../../shared/types';
 import { badRequest, isObject, json, readJson, type Env } from '../lib/http';
-import { decodeRow, parseChanges, selectFrom, TABLE_NAMES, TABLES, upsertStatements, type Row } from '../lib/tables';
+import { decodeRow, parseChanges, selectOwn, TABLE_NAMES, TABLES, upsertStatements, type Row } from '../lib/tables';
 
 /** Filas por tabla y petición. Mantiene cada respuesta dentro de los 10 ms de CPU del plan gratuito. */
 const PAGE_SIZE = 500;
@@ -10,18 +10,18 @@ const PAGE_SIZE = 500;
  * Sube los cambios pendientes y baja los nuevos en una sola transacción:
  * o entra el lote entero o no entra nada.
  */
-export async function sync(request: Request, env: Env): Promise<Response> {
+export async function sync(request: Request, env: Env, userId: string): Promise<Response> {
   const body = await readJson(request);
   const changes = parseChanges(body.changes);
   const cursor = parseCursor(body.cursor);
 
-  const writes = upsertStatements(env.DB, changes);
+  const writes = upsertStatements(env.DB, userId, changes);
   const reads = TABLE_NAMES.map((table) => {
     const { pk } = TABLES[table];
     const [at, id] = cursor[table] ?? [-1, ''];
     return env.DB.prepare(
-      `${selectFrom(table)} WHERE (synced_at, ${pk}) > (?, ?) ORDER BY synced_at, ${pk} LIMIT ${PAGE_SIZE}`,
-    ).bind(at, id);
+      `${selectOwn(table)} AND (synced_at, ${pk}) > (?2, ?3) ORDER BY synced_at, ${pk} LIMIT ${PAGE_SIZE}`,
+    ).bind(userId, at, id);
   });
 
   const results = (await env.DB.batch<Row>([...writes, ...reads])).slice(writes.length);

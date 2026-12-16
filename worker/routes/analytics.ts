@@ -6,7 +6,7 @@ const RANGE_DAYS: Record<Range, number> = { '7d': 7, '30d': 30, '90d': 90, all: 
 const round1 = (n: number) => Math.round(n * 10) / 10;
 
 /** GET /api/analytics/overview?range=7d|30d|90d|all&today=YYYY-MM-DD */
-export async function overview(env: Env, url: URL): Promise<Response> {
+export async function overview(env: Env, userId: string, url: URL): Promise<Response> {
   const { range, from, to } = parsePeriod(env, url);
 
   const [data, muscles, first] = await env.DB.batch<any>([
@@ -17,13 +17,13 @@ export async function overview(env: Env, url: URL): Promise<Response> {
                 date(m.local_date, '-6 days', 'weekday 1') AS week,
                 SUM(m.is_effective) AS sets, SUM(m.tonnage_kg) AS kg
            -- CROSS JOIN: primero los entrenos del periodo, y solo sus series
-           FROM (SELECT id FROM workouts WHERE deleted_at IS NULL AND local_date BETWEEN ?1 AND ?3) p
-          CROSS JOIN v_set_metrics m ON m.workout_id = p.id
+           FROM (SELECT id FROM workouts WHERE user_id = ?4 AND deleted_at IS NULL AND local_date BETWEEN ?1 AND ?3) p
+          CROSS JOIN v_set_metrics m ON m.user_id = ?4 AND m.workout_id = p.id
           GROUP BY m.workout_id, m.exercise_id
        ), by_muscle AS MATERIALIZED (
          SELECT b.week, b.local_date >= ?2 AS in_range, x.muscle_id,
                 SUM(b.sets * x.factor) AS sets, SUM(b.kg * x.is_primary) AS kg
-           FROM base b JOIN v_exercise_muscles x ON x.exercise_id = b.exercise_id
+           FROM base b JOIN v_exercise_muscles x ON x.user_id = ?4 AND x.exercise_id = b.exercise_id
           GROUP BY 1, 2, 3
        )
        SELECT
@@ -37,12 +37,12 @@ export async function overview(env: Env, url: URL): Promise<Response> {
                                               'duration_sec', duration, 'sets', sets, 'tonnage_kg', kg))
             FROM (SELECT w.id, w.name, w.local_date, (w.ended_at - w.started_at) / 1000 AS duration,
                          SUM(b.sets) AS sets, ROUND(SUM(b.kg), 1) AS kg
-                    FROM base b CROSS JOIN workouts w ON w.id = b.workout_id
+                    FROM base b CROSS JOIN workouts w ON w.user_id = ?4 AND w.id = b.workout_id
                    WHERE b.local_date >= ?2
                    GROUP BY w.id ORDER BY w.local_date, w.started_at)) AS sessions`,
-    ).bind(mondayOf(from), from, to),
-    env.DB.prepare('SELECT * FROM muscle_groups ORDER BY sort_order'),
-    env.DB.prepare('SELECT local_date AS day FROM workouts WHERE deleted_at IS NULL ORDER BY local_date LIMIT 1'),
+    ).bind(mondayOf(from), from, to, userId),
+    env.DB.prepare('SELECT * FROM v_muscle_groups WHERE user_id = ? ORDER BY sort_order').bind(userId),
+    env.DB.prepare('SELECT local_date AS day FROM workouts WHERE user_id = ? AND deleted_at IS NULL ORDER BY local_date LIMIT 1').bind(userId),
   ]);
 
   const row = data!.results[0];
@@ -78,11 +78,11 @@ export async function overview(env: Env, url: URL): Promise<Response> {
 }
 
 /** GET /api/analytics/exercises/:id — evolución del peso máximo y del 1RM estimado */
-export async function exerciseProgress(env: Env, url: URL, id: string): Promise<Response> {
+export async function exerciseProgress(env: Env, userId: string, url: URL, id: string): Promise<Response> {
   const { from, to } = parsePeriod(env, url);
 
   const [exercise, sessions] = await env.DB.batch<any>([
-    env.DB.prepare('SELECT name FROM exercises WHERE id = ?').bind(id),
+    env.DB.prepare('SELECT name FROM exercises WHERE user_id = ? AND id = ?').bind(userId, id),
     env.DB.prepare(
       `SELECT workout_id, local_date,
               ROUND(MAX(CASE WHEN is_effective THEN load_kg END), 2) AS top_weight_kg,
@@ -90,11 +90,11 @@ export async function exerciseProgress(env: Env, url: URL, id: string): Promise<
               ROUND(SUM(tonnage_kg), 1) AS tonnage_kg,
               SUM(is_effective) AS sets
          FROM v_set_metrics
-        WHERE exercise_id = ?1 AND local_date BETWEEN ?2 AND ?3
+        WHERE user_id = ?4 AND exercise_id = ?1 AND local_date BETWEEN ?2 AND ?3
         GROUP BY workout_id
        HAVING SUM(is_effective) > 0
         ORDER BY local_date, started_at`,
-    ).bind(id, from, to),
+    ).bind(id, from, to, userId),
   ]);
   if (!exercise!.results.length) throw notFound('Ese ejercicio no existe');
 

@@ -1,6 +1,6 @@
 # gym-app
 
-PWA personal de entrenamiento de fuerza. React + Vite + Tailwind en el móvil, Cloudflare Worker + D1 como copia en la nube.
+PWA de entrenamiento de fuerza para un grupo cerrado de amigos. React + Vite + Tailwind en el móvil, Cloudflare Worker + D1 como copia en la nube.
 Fases 1 a 3 hechas; falta el despliegue (Fase 4).
 
 ## Probar en local
@@ -19,7 +19,7 @@ Abre `http://localhost:5173`, pulsa el engranaje (arriba a la derecha) y pega `c
 Sin clave la app funciona igual: guarda todo en el móvil y sincroniza cuando la pongas.
 
 ```bash
-npm test                # 68 pruebas del Worker contra el motor real de D1
+npm test                # pruebas del Worker contra el motor real de D1
 npm run test:web        # 51 pruebas: datos locales, sincronización y paridad con el Worker
 npm run test:e2e        # entreno completo en Chrome real (compila antes; usa /usr/bin/google-chrome o CHROME_PATH)
 npm run typecheck
@@ -41,11 +41,12 @@ Los iconos se regeneran con `npm run icons` (necesita Python con Pillow).
 
 ## API
 
-Todas las rutas exigen la cabecera `X-API-KEY`. Errores: `{ "error": { "code", "message" } }`.
+Todas las rutas, menos las de entrar, exigen la cookie de sesión, y solo ven los datos de ese usuario.
+La cabecera `X-API-KEY` solo funciona hasta que el administrador crea su cuenta. Errores: `{ "error": { "code", "message" } }`.
 
 | Método y ruta | Qué hace |
 |---|---|
-| `GET /api/health` | Comprueba la clave |
+| `GET /api/health` | Comprueba el acceso |
 | `POST /api/sync` | Sube cambios y baja los nuevos. Es lo que usa el móvil |
 | `GET /api/exercises` · `?archived=1` | Lista de ejercicios |
 | `GET /api/exercises/:id/last?exclude=:workout` | "Última vez" |
@@ -56,6 +57,30 @@ Todas las rutas exigen la cabecera `X-API-KEY`. Errores: `{ "error": { "code", "
 | `GET /api/analytics/overview?range=7d\|30d\|90d\|all&today=` | Volumen semanal, tonelaje, distribución y estado por músculo |
 | `GET /api/analytics/exercises/:id?range=` | Peso máximo y 1RM estimado por sesión |
 | `GET /api/export?format=json\|csv` | Descarga de los datos |
+
+### Cuentas
+
+| Método y ruta | Qué hace |
+|---|---|
+| `POST /api/auth/claim` | El administrador crea su cuenta con la `API_KEY`. Una sola vez |
+| `POST /api/auth/register` | Alta con invitación. Devuelve el código de recuperación |
+| `POST /api/auth/login` · `logout` | Entrar y salir |
+| `POST /api/auth/reset` | Contraseña olvidada: usuario, código y contraseña nueva |
+| `GET /api/auth/me` · `sessions` · `DELETE sessions/:id` | Mi cuenta y mis dispositivos |
+| `POST /api/auth/password` · `recovery` | Cambiar la contraseña o el código de recuperación, con la contraseña actual |
+| `GET`, `POST /api/invites` · `DELETE /:id` | Invitaciones (7 días) y códigos de contraseña (24 h). Solo administrador |
+
+- La contraseña no sale del móvil: viaja `derivePassword()` (`shared/account.ts`) y D1 guarda su SHA-256.
+- De sesiones y códigos, D1 solo guarda el hash.
+- 5 fallos seguidos (20 por red) obligan a esperar 1 minuto, y el doble con cada fallo más, hasta 1 hora.
+- Si el administrador pierde la contraseña y su código: `npm run admin:reset`.
+
+### Base de datos
+
+`db/schema.sql` crea una base nueva. La que ya está en uso se actualiza con `db/migrations/`; una prueba comprueba que las
+dos vías acaban en el mismo esquema. Antes de migrar, siempre: `npx wrangler d1 export gym-db --remote --output=copia.sql`.
+
+### Datos
 
 `exercises`, `routines` y `workouts` admiten además:
 `POST /`, `GET /:id`, `PUT /:id` (documento entero), `PATCH /:id` (campos sueltos; archivar = `archived_at`) y `DELETE /:id`.

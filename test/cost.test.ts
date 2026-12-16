@@ -1,7 +1,7 @@
 import { env } from 'cloudflare:workers';
 import { beforeEach, expect, test } from 'vitest';
 import worker from '../worker/worker';
-import { exercise, KEY, push, resetDb, session } from './helpers';
+import { api, exercise, KEY, push, resetDb, session } from './helpers';
 
 /** Ejecuta un GET contando las filas que D1 lee: es lo que limita el plan gratuito. */
 async function rowsRead(path: string): Promise<number> {
@@ -44,4 +44,43 @@ test('ver 7 días solo lee los entrenos de ese periodo', async () => {
 
 test('abrir el historial solo lee los entrenos de la página', async () => {
   expect(await rowsRead('/api/workouts?limit=10')).toBeLessThan(400);
+});
+
+// ---------- Con varios usuarios ----------
+
+test('los datos de los demás no encarecen mis consultas', async () => {
+  const paths = ['/api/analytics/overview?range=7d&today=2026-12-16', '/api/workouts?limit=10', '/api/exercises/bench/last',
+    '/api/analytics/exercises/bench?range=30d&today=2026-12-16', '/api/export?format=json', '/api/export?format=csv'];
+  const before = [];
+  for (const path of paths) before.push(await rowsRead(path));
+
+  // Otra persona con los mismos ids y otro tanto de datos, copiado tal cual
+  await env.DB.prepare("INSERT INTO users (id, name, created_at) VALUES ('otro', 'Otro', 0)").run();
+  for (const table of ['exercises', 'workouts', 'workout_exercises', 'sets']) {
+    const { results } = await env.DB.prepare(`SELECT name FROM pragma_table_info('${table}') WHERE name <> 'user_id'`).all<{ name: string }>();
+    const columns = results.map((c) => c.name).join(', ');
+    await env.DB.prepare(`INSERT INTO ${table} (user_id, ${columns}) SELECT 'otro', ${columns} FROM ${table} WHERE user_id = 'admin'`).run();
+  }
+
+  for (const [i, path] of paths.entries()) expect(await rowsRead(path), path).toBeLessThanOrEqual(before[i]! * 1.02);
+});
+
+// Medido en la versión de un solo usuario: 811 y 732 filas
+test('la progresión de un ejercicio y "última vez" cuestan lo mismo que con un solo usuario', async () => {
+  expect(await rowsRead('/api/exercises/bench/last')).toBeLessThan(900);
+  expect(await rowsRead('/api/analytics/exercises/bench?range=30d&today=2026-12-16')).toBeLessThan(800);
+});
+
+test('sincronizar sin novedades casi no lee filas', async () => {
+  let { cursor, has_more } = await push({});
+  while (has_more) ({ cursor, has_more } = (await api('POST', '/api/sync', { cursor, changes: {} })).data);
+  let rows = 0;
+  const DB = { ...env.DB, prepare: (sql: string) => env.DB.prepare(sql), batch: async (list: any[]) => {
+    const r = await env.DB.batch(list);
+    rows += r.reduce((sum, x) => sum + x.meta.rows_read, 0);
+    return r;
+  } };
+  const res = await worker.fetch(new Request('https://gym.test/api/sync', { method: 'POST', headers: { 'X-API-KEY': KEY }, body: JSON.stringify({ cursor, changes: {} }) }) as any, { ...env, DB: DB as any });
+  expect(res.status).toBe(200);
+  expect(rows).toBeLessThan(40);
 });

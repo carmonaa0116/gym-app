@@ -2,7 +2,12 @@ import type { Changes, TableName } from '../../shared/types';
 import { badRequest, isObject } from './http';
 
 interface TableSpec {
+  /** Clave dentro de cada usuario: la de la tabla es (user_id, pk) */
   pk: 'id' | 'key';
+  /** De dónde se lee, si no es de la propia tabla */
+  view?: string;
+  /** Dónde se escribe y con qué columnas (móvil -> tabla), si no es en la propia tabla */
+  store?: { table: string; columns: Record<string, string> };
   /** Columna -> valor por defecto si el móvil no la envía (null = sin valor por defecto) */
   columns: Record<string, string | number | null>;
 }
@@ -11,6 +16,15 @@ interface TableSpec {
 export const TABLES: Record<TableName, TableSpec> = {
   muscle_groups: {
     pk: 'id',
+    // El catálogo es común; lo único que cada uno cambia son sus umbrales
+    view: 'v_muscle_groups',
+    store: {
+      table: 'muscle_targets',
+      columns: {
+        id: 'muscle_id', sets_maintenance: 'sets_maintenance', sets_optimal_min: 'sets_optimal_min',
+        sets_optimal_max: 'sets_optimal_max', updated_at: 'updated_at',
+      },
+    },
     columns: { id: null, name: null, sort_order: 0, sets_maintenance: 6, sets_optimal_min: 10, sets_optimal_max: 20, updated_at: null },
   },
   exercises: {
@@ -59,13 +73,22 @@ export const TABLE_NAMES = Object.keys(TABLES) as TableName[];
 
 const SECONDARY_JSON = `(
   SELECT json_group_array(json_object('muscle_id', muscle_id, 'factor', factor))
-    FROM (SELECT muscle_id, factor FROM exercise_secondary_muscles WHERE exercise_id = exercises.id ORDER BY muscle_id))`;
+    FROM (SELECT muscle_id, factor FROM exercise_secondary_muscles
+          WHERE user_id = exercises.user_id AND exercise_id = exercises.id ORDER BY muscle_id))`;
 
-/** SELECT de todas las columnas de una tabla. Pasar cada fila por decodeRow(). */
-export function selectFrom(table: TableName): string {
+const source = (table: TableName) => (TABLES[table].view ? `${TABLES[table].view} AS ${table}` : table);
+
+/**
+ * FROM de una tabla ya limitado al usuario, que va siempre en ?1. Es la única forma de leer
+ * una tabla entera desde las rutas: lo demás se añade con AND.
+ */
+export const ownRows = (table: TableName) => `${source(table)} WHERE ${table}.user_id = ?1`;
+
+/** SELECT de las filas del usuario (?1) con todas sus columnas. Pasar cada fila por decodeRow(). */
+export function selectOwn(table: TableName): string {
   const columns = [...Object.keys(TABLES[table].columns), 'synced_at'].map((c) => `${table}.${c}`);
   if (table === 'exercises') columns.push(`${SECONDARY_JSON} AS secondary_muscles`);
-  return `SELECT ${columns.join(', ')} FROM ${table}`;
+  return `SELECT ${columns.join(', ')} FROM ${ownRows(table)}`;
 }
 
 /** Expresión SQL que convierte cada fila en un objeto JSON (para exportar). */
@@ -102,20 +125,25 @@ export function parseChanges(value: unknown): Changes {
 const literal = (v: string | number) => (typeof v === 'number' ? String(v) : `'${v}'`);
 
 /**
- * Sentencias que guardan un lote. Una por tabla, sea cual sea el número de filas.
+ * Sentencias que guardan un lote del usuario. Una por tabla, sea cual sea el número de filas.
  *
+ * - El dueño es siempre userId: si una fila trae user_id, ni se mira.
+ * - La clave es (user_id, id): el conflicto solo puede darse con una fila propia.
+ * - Las relaciones incluyen user_id: una fila que apunte a otra persona da 422.
  * - Gana el updated_at más reciente, así que reenviar un lote no cambia nada.
- * - synced_at siempre es mayor que cualquier otro de la tabla, aunque el reloj del
+ * - synced_at siempre es mayor que cualquier otro del usuario en la tabla, aunque el reloj del
  *   servidor retroceda: ningún cambio puede quedar por detrás de un cursor ya entregado.
  */
-export function upsertStatements(db: D1Database, changes: Changes, now = Date.now()): D1PreparedStatement[] {
+export function upsertStatements(db: D1Database, userId: string, changes: Changes, now = Date.now()): D1PreparedStatement[] {
   const statements: D1PreparedStatement[] = [];
 
   for (const table of TABLE_NAMES) {
     const rows = changes[table];
     if (!rows?.length) continue;
-    const { pk, columns } = TABLES[table];
-    const names = Object.keys(columns);
+    const { pk, columns, store } = TABLES[table];
+    const target = store?.table ?? table;
+    const names = Object.keys(store?.columns ?? columns);
+    const stored = (c: string) => store?.columns[c] ?? c;
     const payload = JSON.stringify(rows);
 
     const values = names.map((c) => {
@@ -124,35 +152,35 @@ export function upsertStatements(db: D1Database, changes: Changes, now = Date.no
       const fallback = columns[c];
       return fallback === null || fallback === undefined ? raw : `COALESCE(${raw}, ${literal(fallback)})`;
     });
-    const updates = names.filter((c) => c !== pk && c !== 'created_at').map((c) => `${c} = excluded.${c}`);
+    const updates = names.filter((c) => c !== pk && c !== 'created_at').map((c) => `${stored(c)} = excluded.${stored(c)}`);
 
     statements.push(
       db.prepare(
-        `INSERT INTO ${table} (${names.join(', ')}, synced_at)
-         SELECT ${values.join(', ')}, (SELECT MAX(?2, COALESCE(MAX(synced_at), 0) + 1) FROM ${table})
-           FROM json_each(?1) WHERE true
-         ON CONFLICT (${pk}) DO UPDATE SET ${updates.join(', ')}, synced_at = excluded.synced_at
-          WHERE excluded.updated_at > ${table}.updated_at`,
-      ).bind(payload, now),
+        `INSERT INTO ${target} (user_id, ${names.map(stored).join(', ')}, synced_at)
+         SELECT ?1, ${values.join(', ')}, (SELECT MAX(?3, COALESCE(MAX(synced_at), 0) + 1) FROM ${target} WHERE user_id = ?1)
+           FROM json_each(?2) WHERE true
+         ON CONFLICT (user_id, ${stored(pk)}) DO UPDATE SET ${updates.join(', ')}, synced_at = excluded.synced_at
+          WHERE excluded.updated_at > ${target}.updated_at`,
+      ).bind(userId, payload, now),
     );
 
-    if (table === 'exercises') statements.push(...secondaryStatements(db, payload));
+    if (table === 'exercises') statements.push(...secondaryStatements(db, userId, payload));
   }
   return statements;
 }
 
 /** Reescribe los músculos secundarios solo si la versión enviada es la que ha quedado guardada. */
-function secondaryStatements(db: D1Database, payload: string): D1PreparedStatement[] {
-  const winners = `json_each(?1) j JOIN exercises e ON e.id = j.value->>'id' AND e.updated_at = j.value->>'updated_at'
+function secondaryStatements(db: D1Database, userId: string, payload: string): D1PreparedStatement[] {
+  const winners = `json_each(?2) j JOIN exercises e ON e.user_id = ?1 AND e.id = j.value->>'id' AND e.updated_at = j.value->>'updated_at'
                    WHERE json_type(j.value, '$.secondary_muscles') = 'array'`;
   return [
-    db.prepare(`DELETE FROM exercise_secondary_muscles WHERE exercise_id IN (SELECT e.id FROM ${winners})`).bind(payload),
+    db.prepare(`DELETE FROM exercise_secondary_muscles WHERE user_id = ?1 AND exercise_id IN (SELECT e.id FROM ${winners})`).bind(userId, payload),
     db.prepare(
-      `INSERT INTO exercise_secondary_muscles (exercise_id, muscle_id, factor)
-       SELECT w.id, m.value->>'muscle_id', COALESCE(m.value->>'factor', 0.5)
+      `INSERT INTO exercise_secondary_muscles (user_id, exercise_id, muscle_id, factor)
+       SELECT ?1, w.id, m.value->>'muscle_id', COALESCE(m.value->>'factor', 0.5)
          FROM (SELECT e.id, j.value AS doc FROM ${winners}) w, json_each(w.doc, '$.secondary_muscles') m
         WHERE true
-       ON CONFLICT (exercise_id, muscle_id) DO UPDATE SET factor = excluded.factor`,
-    ).bind(payload),
+       ON CONFLICT (user_id, exercise_id, muscle_id) DO UPDATE SET factor = excluded.factor`,
+    ).bind(userId, payload),
   ];
 }
