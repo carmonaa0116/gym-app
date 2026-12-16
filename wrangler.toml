@@ -12,7 +12,7 @@ run_worker_first = ["/api/*"]
 [[d1_databases]]
 binding = "DB"
 database_name = "gym-db"
-database_id = "PEGA-AQUI-EL-ID"
+database_id = "b13cba77-54c9-47a4-88ce-c132b74d1958"
 
 # Solo se usa si el móvil no envía su fecha local
 [vars]

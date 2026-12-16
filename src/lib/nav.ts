@@ -1,0 +1,20 @@
+import { createStore } from './store';
+
+export type Tab = 'train' | 'routines' | 'history' | 'analytics';
+
+/** Pantallas que se abren encima de las pestañas */
+export type Overlay =
+  | { kind: 'routine'; id?: string }
+  | { kind: 'exercise'; id?: string }
+  | { kind: 'workout'; id: string }
+  | { kind: 'settings' };
+
+export const tabStore = createStore<Tab>('train');
+export const overlayStore = createStore<Overlay[]>([]);
+
+export const openOverlay = (o: Overlay) => overlayStore.set((s) => [...s, o]);
+export const closeOverlay = () => overlayStore.set((s) => s.slice(0, -1));
+export const goTab = (tab: Tab) => {
+  overlayStore.set([]);
+  tabStore.set(tab);
+};

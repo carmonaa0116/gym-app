@@ -1,0 +1,94 @@
+@import 'tailwindcss';
+
+/* Archivo variable: el eje de anchura (wdth) da los números condensados del entreno */
+@font-face {
+  font-family: 'Archivo';
+  src: url('./assets/archivo-latin.woff2') format('woff2');
+  font-weight: 100 900;
+  font-stretch: 62% 125%;
+  font-display: swap;
+}
+
+@theme {
+  --font-sans: 'Archivo', ui-sans-serif, system-ui, sans-serif;
+
+  /* Negro de pantalla OLED y superficies que se separan por brillo, no por sombra */
+  --color-bg: #000000;
+  --color-surface: #151517;
+  --color-raised: #1f1f23;
+  --color-line: #2c2c31;
+  --color-ink: #f5f5f4;
+  --color-dim: #a1a1aa;
+  --color-faint: #6b6b74;
+
+  /* Colores de los discos de competición: amarillo 15 kg, azul 20 kg, rojo 25 kg, verde 10 kg */
+  --color-plate-yellow: #ffd23f;
+  --color-plate-blue: #4c8dff;
+  --color-plate-red: #ff5148;
+  --color-plate-green: #3ddc84;
+}
+
+@layer base {
+  html, body, #root { height: 100%; }
+
+  html {
+    background: var(--color-bg);
+    color: var(--color-ink);
+    color-scheme: dark;
+    -webkit-text-size-adjust: 100%;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    margin: 0;
+    font-family: var(--font-sans);
+    font-size: 16px;            /* 16 px o más: iOS no amplía la pantalla al tocar un campo */
+    overscroll-behavior: none;
+    -webkit-user-select: none;
+    user-select: none;
+    touch-action: manipulation; /* sin zoom por doble toque */
+  }
+
+  input, textarea, select {
+    font: inherit;
+    font-size: 16px;
+    -webkit-user-select: text;
+    user-select: text;
+    color: var(--color-ink);
+  }
+
+  button { font: inherit; color: inherit; touch-action: manipulation; }
+}
+
+/* Números grandes: condensados y pesados, con cifras de ancho fijo para que no bailen */
+.num {
+  font-stretch: 70%;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+}
+
+/* Zonas seguras del iPhone (muesca arriba, barra de inicio abajo) */
+@utility pb-safe { padding-bottom: env(safe-area-inset-bottom); }
+@utility pt-safe { padding-top: calc(env(safe-area-inset-top) + 0.5rem); }
+
+:focus-visible { outline: 2px solid var(--color-plate-blue); outline-offset: 2px; }
+
+@keyframes flash {
+  0%   { opacity: 0.0; }
+  12%  { opacity: 1; }
+  100% { opacity: 0; }
+}
+.flash { animation: flash 0.9s ease-out forwards; }
+
+@keyframes sheet-in { from { transform: translateY(24px); opacity: 0; } to { transform: none; opacity: 1; } }
+.sheet-in { animation: sheet-in 0.18s ease-out; }
+
+@media (prefers-reduced-motion: reduce) {
+  .flash, .sheet-in { animation: none; }
+  .flash { opacity: 0; }
+}
+
+/* Barras de scroll fuera: es una app, no una web */
+* { scrollbar-width: none; }
+*::-webkit-scrollbar { display: none; }
