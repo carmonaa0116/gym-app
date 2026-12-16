@@ -1,0 +1,26 @@
+name = "gym-app"
+main = "worker/worker.ts"
+compatibility_date = "2026-12-01"
+
+# Frontend: lo genera Vite en la Fase 3 (npm run build -> dist/)
+[assets]
+directory = "./dist"
+not_found_handling = "single-page-application"
+run_worker_first = ["/api/*"]
+
+# Base de datos. El database_id lo da `npx wrangler d1 create gym-db` (Fase 4).
+[[d1_databases]]
+binding = "DB"
+database_name = "gym-db"
+database_id = "PEGA-AQUI-EL-ID"
+
+# Solo se usa si el móvil no envía su fecha local
+[vars]
+TIMEZONE = "Europe/Madrid"
+
+[observability]
+enabled = true
+
+# La clave NO va aquí: es un secreto.
+#   En producción:  npx wrangler secret put API_KEY
+#   En local:       fichero .dev.vars con  API_KEY=lo-que-quieras
