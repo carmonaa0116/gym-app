@@ -17,10 +17,10 @@ export interface Session {
   setCookie?: string;
 }
 
-const ACCOUNT_COLUMNS = 'u.id, u.username, u.name, u.color, u.is_admin, u.is_private';
+const ACCOUNT_COLUMNS = 'u.id, u.username, u.name, u.color, u.is_admin, u.is_private, u.created_at';
 
 export const toAccount = (row: Record<string, any>): Account => ({
-  id: row.id, username: row.username, name: row.name, color: row.color, is_admin: row.is_admin === 1, is_private: row.is_private === 1,
+  id: row.id, username: row.username, name: row.name, color: row.color, is_admin: row.is_admin === 1, is_private: row.is_private === 1, created_at: row.created_at,
 });
 
 const unauthorized = () => new HttpError(401, 'unauthorized', 'Tienes que entrar en tu cuenta');

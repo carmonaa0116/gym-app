@@ -3,9 +3,10 @@
  * del Worker. Se rellenan datos variados, se sincronizan y se comparan los dos cálculos.
  */
 import { beforeAll, describe, expect, it } from 'vitest';
+import type { FriendProfile } from '../../shared/group';
 import type { ExerciseProgress, Overview, Range } from '../../shared/types';
-import { computeOverview, computeProgress, shiftDay, type MetricsData } from '../../shared/metrics';
-import { writeRows } from '../data/repo';
+import { computeOverview, computeProgress, computeStats, shiftDay, type MetricsData } from '../../shared/metrics';
+import { saveSetting, writeRows } from '../data/repo';
 import { syncOnce } from '../data/sync';
 import { baseUrl, cookie, entryRow, exerciseRow, freshDb, server, setRow, workoutRow } from '../data/testkit';
 
@@ -88,6 +89,31 @@ describe('paridad de métricas: app contra Worker', () => {
     const monday = '2026-12-14';
     const remote = await server<Overview>(`/api/analytics/overview?range=7d&today=${monday}`);
     expect(computeOverview(await load(), '7d', monday)).toEqual(remote);
+  });
+
+  it('con la semana empezando en domingo también coincide', async () => {
+    const sync = () => syncOnce({ db, baseUrl: baseUrl(), headers: cookie });
+    await saveSetting('week_start', 'sunday', db);
+    await sync();
+    try {
+      const remote = await server<Overview>(`/api/analytics/overview?range=90d&today=${TODAY}`);
+      const local = computeOverview(await load(), '90d', TODAY, 'sunday');
+      expect(local).toEqual(remote);
+      expect(new Date(local.weekly[0]!.week).getUTCDay()).toBe(0);
+    } finally {
+      await saveSetting('week_start', 'monday', db);
+      await sync();
+    }
+  });
+
+  it('mi perfil y el que ven los demás dan los mismos números', async () => {
+    const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Madrid' }).format(new Date());
+    const seen = await server<FriendProfile>('/api/group/jefe');
+    const mine = computeStats(await load(), today);
+    expect([mine.workouts, mine.streak]).toEqual([seen.workouts, seen.streak]);
+    const bench = (list: { exercise: string; e1rm_kg: number | null }[]) => list.find((r) => r.exercise === 'Press banca')!.e1rm_kg;
+    expect(bench(mine.records)).toBe(bench(seen.records));
+    expect(mine.tonnage_kg).toBeGreaterThan(seen.tonnage_kg); // el mío cuenta también mi peso en las dominadas
   });
 });
 

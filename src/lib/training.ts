@@ -15,6 +15,9 @@ export interface Suggestion {
   kind: 'increase' | 'repeat';
 }
 
+/** Descanso de un ejercicio nuevo si no se ha elegido otro en Ajustes */
+export const DEFAULT_REST = 90;
+
 const clean = (n: number) => Math.round(n * 100) / 100;
 const isEffective = (s: PastSet) => s.set_type === 'working' || s.set_type === 'failure';
 

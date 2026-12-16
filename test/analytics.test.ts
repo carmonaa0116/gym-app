@@ -38,6 +38,15 @@ test('las semanas van de lunes a domingo', async () => {
   ]);
 });
 
+test('con la semana empezando en domingo, el domingo abre semana y no la cierra', async () => {
+  await push({ settings: [{ key: 'week_start', value: '"sunday"', updated_at: 5 }] });
+  await push(session('sab', '2026-12-12', [['bench', [['working', 80, 8]]]]));
+  await push(session('dom', '2026-12-13', [['bench', [['working', 80, 8]]]]));
+  await push(session('lun', '2026-12-14', [['bench', [['working', 80, 8]]]]));
+  const d = await overview('range=30d');
+  expect(d.weekly.filter((w: any) => w.muscle_id === 'chest').map((w: any) => [w.week, w.sets])).toEqual([['2026-12-06', 1], ['2026-12-13', 2]]);
+});
+
 test('el rango de 7 días incluye hoy y los 6 anteriores', async () => {
   await push(session('dentro', '2026-12-10', [['bench', [['working', 80, 8]]]]));
   await push(session('fuera', '2026-12-09', [['bench', [['working', 80, 8]]]]));

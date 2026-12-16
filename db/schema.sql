@@ -71,6 +71,14 @@ CREATE TABLE login_attempts (
 ) STRICT, WITHOUT ROWID;
 
 
+-- Lo que ven los demás de cada perfil, ya calculado. Se puede vaciar sin perder nada.
+CREATE TABLE profile_cache (
+  user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  stamp   TEXT NOT NULL,                           -- día y última novedad con que se calculó
+  data    TEXT NOT NULL CHECK (json_valid(data))
+) STRICT, WITHOUT ROWID;
+
+
 -- ---------- 2. Catálogo ----------------------------------------------
 
 -- Común a todos y de solo lectura. Los umbrales de cada uno, en muscle_targets.

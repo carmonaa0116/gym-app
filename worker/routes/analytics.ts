@@ -1,4 +1,5 @@
 import type { ExerciseProgress, MuscleGroup, Overview, Range, VolumeStatus } from '../../shared/types';
+import { parseWeekStart, weekOf, type WeekStart } from '../../shared/metrics';
 import { badRequest, json, notFound, type Env } from '../lib/http';
 
 const DAY = 86_400_000;
@@ -8,13 +9,14 @@ const round1 = (n: number) => Math.round(n * 10) / 10;
 /** GET /api/analytics/overview?range=7d|30d|90d|all&today=YYYY-MM-DD */
 export async function overview(env: Env, userId: string, url: URL): Promise<Response> {
   const { range, from, to } = parsePeriod(env, url);
+  const weekStart = await weekStartOf(env, userId);
 
   const [data, muscles, first] = await env.DB.batch<any>([
     // Se agrupa una vez por entreno y ejercicio, y de ahí salen las tres vistas
     env.DB.prepare(
       `WITH base AS MATERIALIZED (
          SELECT m.workout_id, m.exercise_id, m.local_date,
-                date(m.local_date, '-6 days', 'weekday 1') AS week,
+                date(m.local_date, '-6 days', ?5) AS week,
                 SUM(m.is_effective) AS sets, SUM(m.tonnage_kg) AS kg
            -- CROSS JOIN: primero los entrenos del periodo, y solo sus series
            FROM (SELECT id FROM workouts WHERE user_id = ?4 AND deleted_at IS NULL AND local_date BETWEEN ?1 AND ?3) p
@@ -40,7 +42,7 @@ export async function overview(env: Env, userId: string, url: URL): Promise<Resp
                     FROM base b CROSS JOIN workouts w ON w.user_id = ?4 AND w.id = b.workout_id
                    WHERE b.local_date >= ?2
                    GROUP BY w.id ORDER BY w.local_date, w.started_at)) AS sessions`,
-    ).bind(mondayOf(from), from, to, userId),
+    ).bind(weekOf(from, weekStart), from, to, userId, weekStart === 'sunday' ? 'weekday 0' : 'weekday 1'),
     env.DB.prepare('SELECT * FROM v_muscle_groups WHERE user_id = ? ORDER BY sort_order').bind(userId),
     env.DB.prepare('SELECT local_date AS day FROM workouts WHERE user_id = ? AND deleted_at IS NULL ORDER BY local_date LIMIT 1').bind(userId),
   ]);
@@ -111,6 +113,12 @@ export async function exerciseProgress(env: Env, userId: string, url: URL, id: s
   return json(result);
 }
 
+/** Ajuste "Inicio de semana" del usuario */
+export async function weekStartOf(env: Env, userId: string): Promise<WeekStart> {
+  const value = await env.DB.prepare("SELECT value FROM settings WHERE user_id = ? AND key = 'week_start'").bind(userId).first<string>('value');
+  return parseWeekStart(value && JSON.parse(value));
+}
+
 function volumeStatus(weeklySets: number, m: MuscleGroup): VolumeStatus {
   if (weeklySets < m.sets_maintenance) return 'insufficient';
   if (weeklySets < m.sets_optimal_min) return 'maintenance';
@@ -133,7 +141,6 @@ export const localToday = (env: Env) => new Intl.DateTimeFormat('sv-SE', { timeZ
 
 const toDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 const shiftDay = (day: string, days: number) => toDay(Date.parse(day) + days * DAY);
-const mondayOf = (day: string) => shiftDay(day, -((new Date(day).getUTCDay() + 6) % 7));
 
 function isDay(value: string): boolean {
   const ms = /^\d{4}-\d{2}-\d{2}$/.test(value) ? Date.parse(value) : NaN;

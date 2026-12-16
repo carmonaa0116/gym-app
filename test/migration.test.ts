@@ -1,9 +1,12 @@
 import { env } from 'cloudflare:workers';
 import { beforeEach, expect, test } from 'vitest';
-import migration from '../db/migrations/0001_usuarios.sql?raw';
+import first from '../db/migrations/0001_usuarios.sql?raw';
+import second from '../db/migrations/0002_perfiles.sql?raw';
 import v1 from './fixtures/schema-v1.sql?raw';
 import { api, dropAll, resetDb, statements } from './helpers';
 
+/** Todas, en orden, como se aplicarán en producción */
+const migration = `${first}\n${second}`;
 const DATA = ['exercises', 'exercise_secondary_muscles', 'routines', 'routine_exercises', 'workouts', 'workout_exercises', 'sets', 'settings'];
 const run = (sql: string) => env.DB.batch(statements(sql).map((s) => env.DB.prepare(s)));
 const rows = async (sql: string) => (await env.DB.prepare(sql).all<any>()).results;

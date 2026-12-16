@@ -1,5 +1,6 @@
 /** Todo lo que cambia datos: empezar un entreno, anotar series, guardar rutinas… */
 import type { Exercise, Routine, RoutineExercise, SetType, Workout, WorkoutExercise, WorkoutSet } from '../../shared/types';
+import type { SharedExercise, SharedRoutine } from '../../shared/group';
 import { localDay, uuid } from '../lib/format';
 import { prefillSets, type PastSet } from '../lib/training';
 import { db as defaultDb, type GymDB } from './db';
@@ -238,6 +239,37 @@ export async function duplicateRoutine(id: string, db: GymDB = defaultDb): Promi
   if (!source) return null;
   const lines = live(await db.routine_exercises.where('routine_id').equals(id).toArray()).sort((a, b) => a.position - b.position);
   return saveRoutine({ name: `${source.name} (copia)`, notes: source.notes, exercises: lines }, db);
+}
+
+const sameName = (text: string) => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
+
+/**
+ * Copia en mi cuenta la rutina de un amigo. Desde ahí es mía: lo que él cambie no me afecta.
+ * Usa mis ejercicios si ya los tengo (por nombre o, si lo he renombrado, por id) y crea los que falten.
+ */
+export async function copySharedRoutine(source: SharedRoutine, owner: string, db: GymDB = defaultDb): Promise<{ id: string; created: number }> {
+  const all = await db.exercises.toArray();
+  const mine = live(all).sort((a, b) => Number(!!a.archived_at) - Number(!!b.archived_at)); // antes los que uso
+  const created = new Map<string, Exercise>();
+
+  const find = (e: SharedExercise): string => {
+    const own = mine.find((m) => sameName(m.name) === sameName(e.name))
+      ?? mine.find((m) => m.id === e.id && m.primary_muscle === e.primary_muscle && m.tracking_type === e.tracking_type);
+    if (own) return own.id;
+    const added = created.get(e.id);
+    if (added) return added.id;
+    const now = Date.now();
+    // Los ejercicios básicos conservan su id: si luego cargo la lista, no se duplican
+    const id = e.id.startsWith('base-') && !all.some((m) => m.id === e.id) ? e.id : uuid();
+    created.set(e.id, { ...e, id, notes: null, archived_at: null, created_at: now, updated_at: now });
+    return id;
+  };
+
+  const exercises = source.exercises.map(({ exercise, ...line }) => ({ ...line, exercise_id: find(exercise), notes: null }));
+  if (created.size) await writeRows({ exercises: [...created.values()] }, db);
+  const taken = live(await db.routines.toArray()).some((r) => sameName(r.name) === sameName(source.name));
+  const id = await saveRoutine({ name: taken ? `${source.name} (de ${owner})` : source.name, notes: null, exercises }, db);
+  return { id, created: created.size };
 }
 
 export const setRoutineArchived = (id: string, archived: boolean, db: GymDB = defaultDb) =>

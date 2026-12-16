@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import type { SecondaryMuscle, TrackingType } from '../../../shared/types';
 import { saveExercise, setExerciseArchived } from '../../data/actions';
-import { useExercise, useMuscles } from '../../data/queries';
+import { useExercise, useMuscles, useSetting } from '../../data/queries';
 import { Button, Check_, cx, Field, inputClass, NumberInput, Page, Segmented } from '../../components/ui';
+import { DEFAULT_REST } from '../../lib/training';
 import { closeOverlay } from '../../lib/nav';
 import { toast } from '../../lib/toast';
 
@@ -23,7 +24,10 @@ export function ExerciseEditor({ id }: { id?: string }) {
   const [step, setStep] = useState<number | null>(2.5);
   const [bar, setBar] = useState<number | null>(null);
   const [usesBar, setUsesBar] = useState(false);
-  const [rest, setRest] = useState<number | null>(90);
+  // undefined = sin tocar: vale el descanso por defecto de Ajustes
+  const [typedRest, setRest] = useState<number | null | undefined>(undefined);
+  const defaultRest = useSetting('default_rest_sec', DEFAULT_REST);
+  const rest = typedRest === undefined ? defaultRest : typedRest;
   const [bwPct, setBwPct] = useState<number | null>(1);
   const [notes, setNotes] = useState('');
 
@@ -45,7 +49,7 @@ export function ExerciseEditor({ id }: { id?: string }) {
     await saveExercise({
       id, name: name.trim(), primary_muscle: primary, secondary_muscles: secondary.filter((s) => s.muscle_id !== primary), tracking_type: tracking,
       weight_step: step && step > 0 ? step : 2.5, bar_weight: tracking === 'weight_reps' && usesBar ? bar ?? 20 : null,
-      default_rest_sec: rest && rest > 0 ? Math.round(rest) : 90, bodyweight_pct: tracking === 'bodyweight_reps' ? bwPct ?? 1 : 0, notes: notes.trim() || null,
+      default_rest_sec: rest && rest > 0 ? Math.round(rest) : defaultRest, bodyweight_pct: tracking === 'bodyweight_reps' ? bwPct ?? 1 : 0, notes: notes.trim() || null,
     });
     toast('Ejercicio guardado');
     closeOverlay();

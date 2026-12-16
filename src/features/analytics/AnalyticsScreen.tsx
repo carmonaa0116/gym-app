@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import type { Range, VolumeStatus } from '../../../shared/types';
-import { computeOverview, computeProgress, mondayOf } from '../../../shared/metrics';
-import { useMetricsData, useMuscles } from '../../data/queries';
+import { computeOverview, computeProgress, parseWeekStart, weekOf } from '../../../shared/metrics';
+import { useMetricsData, useMuscles, useSetting } from '../../data/queries';
 import { buildCsv, buildJson, loadTables, saveFile } from '../../data/export';
 import { Button, cx, Empty, Segmented } from '../../components/ui';
 import { fmtKg, fmtNum, fmtShortDay, localDay } from '../../lib/format';
@@ -34,7 +34,8 @@ export function AnalyticsScreen() {
   const [range, setRange] = useState<Range>('30d');
   const data = useMetricsData();
   const today = localDay();
-  const overview = useMemo(() => (data ? computeOverview(data, range, today) : null), [data, range, today]);
+  const weekStart = parseWeekStart(useSetting('week_start', 'monday'));
+  const overview = useMemo(() => (data ? computeOverview(data, range, today, weekStart) : null), [data, range, today, weekStart]);
 
   return (
     <div className="flex h-full flex-col">
@@ -55,6 +56,7 @@ export function AnalyticsScreen() {
 
 function Content({ range, overview, data }: { range: Range; overview: NonNullable<ReturnType<typeof computeOverview>>; data: NonNullable<ReturnType<typeof useMetricsData>> }) {
   const muscles = useMuscles();
+  const weekStart = parseWeekStart(useSetting('week_start', 'monday'));
   const [open, setOpen] = useState<string | null>(null);
 
   const totalSets = Math.round(overview.muscles.reduce((s, m) => s + m.sets, 0));
@@ -66,9 +68,12 @@ function Content({ range, overview, data }: { range: Range; overview: NonNullabl
       return { weekly: false, points: overview.sessions.map((s) => ({ label: fmtShortDay(s.local_date), value: s.tonnage_kg / 1000, detail: s.name })) };
     }
     const weeks = new Map<string, number>();
-    for (const s of overview.sessions) weeks.set(mondayOf(s.local_date), (weeks.get(mondayOf(s.local_date)) ?? 0) + s.tonnage_kg);
+    for (const s of overview.sessions) {
+      const week = weekOf(s.local_date, weekStart);
+      weeks.set(week, (weeks.get(week) ?? 0) + s.tonnage_kg);
+    }
     return { weekly: true, points: [...weeks].sort(([a], [b]) => (a < b ? -1 : 1)).map(([week, kg]) => ({ label: fmtShortDay(week), value: kg / 1000, detail: 'semana' })) };
-  }, [overview]);
+  }, [overview, weekStart]);
 
   const volumeRows = overview.muscles.filter((m) => m.sets > 0 || m.weekly_avg > 0);
   const distribution = [...overview.muscles].filter((m) => m.share_pct > 0).sort((a, b) => b.share_pct - a.share_pct);

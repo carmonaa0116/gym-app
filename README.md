@@ -36,7 +36,7 @@ Los iconos se regeneran con `npm run icons` (necesita Python con Pillow).
 - **Una base por usuario** (`gym-<id>`): al cambiar de cuenta nunca se mezclan. Con la sesión caducada o sin red se entrena igual, y
   cerrar sesión solo borra los datos del móvil cuando todo está subido (`src/data/account.ts`).
 - `src/data/` datos, cuentas y sincronización · `src/lib/` utilidades (descanso, formato, progresión) · `src/features/` pantallas
-  (`account`, `train`, `routines`, `history`, `analytics`, `settings`) · `shared/metrics.ts` cálculos de análisis compartidos con el Worker.
+  (`account`, `train`, `routines`, `history`, `analytics`, `group`, `settings`) · `shared/metrics.ts` cálculos de análisis compartidos con el Worker.
 - Las métricas del móvil y las del Worker salen de las mismas reglas; `src/lib/parity.test.ts` comprueba que dan los mismos números.
 - iPhone: Safari no permite vibrar, así que el fin del descanso suena y parpadea toda la pantalla. El descanso guarda su hora de fin,
   de modo que sigue bien si bloqueas el móvil.
@@ -78,9 +78,21 @@ La cabecera `X-API-KEY` solo funciona hasta que el administrador crea su cuenta.
 - 5 fallos seguidos (20 por red) obligan a esperar 1 minuto, y el doble con cada fallo más, hasta 1 hora.
 - Si el administrador pierde la contraseña y su código: `npm run admin:reset`.
 
+### Grupo
+
+| Método y ruta | Qué hace |
+|---|---|
+| `GET /api/group` | Miembros. De los privados, solo nombre y avatar |
+| `GET /api/group/:usuario` | Perfil, récords, últimos 10 entrenos y rutinas, en solo lectura. Privado o inexistente: 404 |
+
+- Es el único sitio donde se leen datos de otra persona (`worker/routes/group.ts`). Nunca salen el peso corporal, las cargas que lo
+  incluyen ni las notas.
+- El resultado se guarda en `profile_cache` y solo se recalcula si hay novedades o cambia el día.
+- Copiar una rutina ocurre en el móvil (`copySharedRoutine`): usa los ejercicios que ya tienes y crea los que falten.
+
 ### Base de datos
 
-`db/schema.sql` crea una base nueva. La que ya está en uso se actualiza con `db/migrations/`; una prueba comprueba que las
+`db/schema.sql` crea una base nueva. La que ya está en uso se actualiza con `db/migrations/`, en orden; una prueba comprueba que las
 dos vías acaban en el mismo esquema. Antes de migrar, siempre: `npx wrangler d1 export gym-db --remote --output=copia.sql`.
 
 ### Datos

@@ -32,6 +32,7 @@ export interface Account {
   color: AvatarColor;
   is_admin: boolean;
   is_private: boolean;
+  created_at: number;
 }
 
 export interface SessionInfo {

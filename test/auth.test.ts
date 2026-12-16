@@ -24,7 +24,7 @@ describe('cuenta del administrador', () => {
     await api('POST', '/api/exercises', { name: 'Remo', primary_muscle: 'back' });
     const admin = await claimAdmin();
     const me = await admin.api('GET', '/api/auth/me');
-    expect(me.data.user).toEqual({ id: 'admin', username: 'alejandro', name: 'Alejandro', color: 'yellow', is_admin: true, is_private: false });
+    expect(me.data.user).toEqual({ created_at: expect.any(Number), id: 'admin', username: 'alejandro', name: 'Alejandro', color: 'yellow', is_admin: true, is_private: false });
     expect((await admin.api('GET', '/api/exercises')).data.map((e: any) => e.name)).toEqual(['Remo']);
   });
 

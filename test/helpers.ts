@@ -9,7 +9,7 @@ export const statements = (sql: string) => sql.replace(/--.*$/gm, '').split(';')
 
 /** Hijos antes que padres para respetar las claves foráneas */
 const DROP_ORDER = ['sets', 'workout_exercises', 'workouts', 'routine_exercises', 'routines', 'exercise_secondary_muscles',
-  'exercises', 'muscle_targets', 'muscle_groups', 'settings', 'sessions', 'invites', 'login_attempts', 'users'];
+  'exercises', 'muscle_targets', 'muscle_groups', 'settings', 'profile_cache', 'sessions', 'invites', 'login_attempts', 'users'];
 
 export async function dropAll() {
   const { results } = await env.DB.prepare(

@@ -22,10 +22,17 @@ export function useRoutines(): Routine[] {
   return useMemo(() => alive(rows).sort((a, b) => a.sort_order - b.sort_order || a.created_at - b.created_at), [rows]);
 }
 
-export function useRoutineLines(routineId: string | undefined): RoutineExercise[] {
-  const rows = useLiveQuery(() => (routineId ? db.routine_exercises.where('routine_id').equals(routineId).toArray() : []), [routineId]);
-  return useMemo(() => alive(rows).sort((a, b) => a.position - b.position), [rows]);
-}
+/**
+ * Una rutina con sus ejercicios, leídos a la vez. undefined = aún leyendo. Por separado, el editor
+ * podía abrirse con el nombre y sin los ejercicios, y al guardar se perdían.
+ */
+export const useRoutineDoc = (id: string | undefined): { routine: Routine; lines: RoutineExercise[] } | undefined =>
+  useLiveQuery(async () => {
+    const routine = id ? await db.routines.get(id) : undefined;
+    if (!routine) return undefined;
+    const lines = alive(await db.routine_exercises.where('routine_id').equals(routine.id).toArray()).sort((a, b) => a.position - b.position);
+    return { routine, lines };
+  }, [id]);
 
 export const useAllRoutineLines = (): RoutineExercise[] => {
   const rows = useLiveQuery(() => db.routine_exercises.toArray(), []);

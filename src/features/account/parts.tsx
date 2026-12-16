@@ -1,5 +1,5 @@
 import { Copy, Eye, EyeOff, Share } from 'lucide-react';
-import { useId, useState, type InputHTMLAttributes, type ReactNode } from 'react';
+import { useEffect, useId, useState, type InputHTMLAttributes, type ReactNode } from 'react';
 import type { AvatarColor } from '../../../shared/account';
 import { Button, cx, IconButton, inputClass } from '../../components/ui';
 import { share } from '../../lib/platform';
@@ -62,6 +62,17 @@ export function useAction() {
     }
   };
   return { busy, error, setError, run };
+}
+
+/** Datos que solo están en el servidor: se piden al abrir la pantalla. */
+export function useRemote<T>(load: () => Promise<T>) {
+  const [data, setData] = useState<T | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  const reload = async () => {
+    try { setData(await load()); setError(null); } catch (e) { setError(e); }
+  };
+  useEffect(() => { void reload(); }, []);
+  return { data, error: error as Error | null, reload };
 }
 
 /** Código para guardar o mandar. Se ve una sola vez. */

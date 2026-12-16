@@ -5,12 +5,12 @@ import { accessStore } from '../../data/access';
 import {
   cancelInvite, changePassword, closeSession, createInvite, deleteAccount, editProfile, listInvites, listSessions, logout, newRecoveryCode, refreshAccount,
 } from '../../data/account';
-import { Button, confirmAction, cx, Field, inputClass, Page, Sheet } from '../../components/ui';
+import { Button, Check_, confirmAction, cx, Field, inputClass, Page, Sheet } from '../../components/ui';
 import { fmtShortDay, localDay } from '../../lib/format';
 import { closeOverlay } from '../../lib/nav';
 import { toast } from '../../lib/toast';
 import { recoveryMessage } from './AuthScreen';
-import { Avatar, AVATAR_BG, CodeBox, FormError, PasswordField, useAction, usernameInput } from './parts';
+import { Avatar, AVATAR_BG, CodeBox, FormError, PasswordField, useAction, useRemote, usernameInput } from './parts';
 
 const COLOR_NAMES = { yellow: 'Amarillo', blue: 'Azul', red: 'Rojo', green: 'Verde' } as const;
 
@@ -23,6 +23,7 @@ export function AccountScreen() {
     <Page title="Tu cuenta" onBack={closeOverlay}>
       <div className="space-y-8 px-4 pb-12 pt-5">
         <Profile account={account} />
+        <Privacy account={account} />
         <Security account={account} />
         <Sessions />
         {account.is_admin && <Invites />}
@@ -68,6 +69,19 @@ function Profile({ account }: { account: Account }) {
       </form>
       <FormError>{error}</FormError>
     </section>
+  );
+}
+
+// ---------- Privacidad ----------
+
+function Privacy({ account }: { account: Account }) {
+  const { error, run } = useAction();
+  return (
+    <Section title="Privacidad">
+      <Check_ label="Perfil privado" checked={account.is_private} onChange={(is_private) => void run(() => editProfile({ is_private }))} />
+      <p className="text-sm text-dim">{account.is_private ? 'Los demás solo ven tu nombre y tu avatar.' : 'Los demás ven tus récords, tus últimos entrenos y tus rutinas.'} Tu peso corporal y tus notas no se comparten nunca.</p>
+      <FormError>{error}</FormError>
+    </Section>
   );
 }
 
@@ -140,16 +154,6 @@ function RecoverySheet({ username, onClose }: { username: string; onClose: () =>
 
 // ---------- Listas que viven en el servidor ----------
 
-function useRemote<T>(load: () => Promise<T>) {
-  const [data, setData] = useState<T | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const reload = async () => {
-    try { setData(await load()); setError(null); } catch (e) { setError((e as Error).message); }
-  };
-  useEffect(() => { void reload(); }, []);
-  return { data, error, reload };
-}
-
 const day = (ms: number) => (localDay(ms) === localDay() ? 'hoy' : `el ${fmtShortDay(localDay(ms))}`);
 
 function Row({ title, detail, action }: { title: string; detail: string; action?: ReactNode }) {
@@ -170,7 +174,7 @@ function Sessions() {
   };
   return (
     <Section title="Dispositivos">
-      {error && <p className="text-dim">{error}</p>}
+      {error && <p className="text-dim">{error.message}</p>}
       <ul className="space-y-2">
         {data?.map((s) => (
           <Row key={s.id} title={s.device} detail={s.current ? 'Este dispositivo' : `Visto ${day(s.last_seen_at)}`}
@@ -209,7 +213,7 @@ function Invites() {
         <Button block onClick={() => setHelping(true)}>Ayudar a quien no puede entrar</Button>
       </div>
       {!helping && <FormError>{action.error}</FormError>}
-      {error && <p className="text-dim">{error}</p>}
+      {error && <p className="text-dim">{error.message}</p>}
       <ul className="space-y-2">
         {data?.map((i) => (
           <Row key={i.id} title={i.kind === 'signup' ? 'Invitación sin usar' : `Contraseña nueva para @${i.username}`} detail={`Creada ${day(i.created_at)} · caduca ${day(i.expires_at)}`}

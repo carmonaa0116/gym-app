@@ -12,9 +12,9 @@ import { PlateSheet } from './PlateSheet';
 import { SET_TYPES, SetEditor } from './SetEditor';
 
 /** "80 kg × 8" · "12 reps + 10 kg" · "45 s" */
-export function describeSet(exercise: Exercise, s: Pick<WorkoutSet, 'weight_kg' | 'reps' | 'duration_sec'>): string {
+export function describeSet(exercise: Pick<Exercise, 'tracking_type'>, s: Pick<WorkoutSet, 'weight_kg' | 'reps' | 'duration_sec'>): string {
   if (exercise.tracking_type === 'time') return `${fmtNum(s.duration_sec, 0)} s`;
-  if (exercise.tracking_type === 'bodyweight_reps') return `${fmtNum(s.reps, 0)} reps${s.weight_kg ? ` + ${fmtNum(s.weight_kg)} kg` : ''}`;
+  if (exercise.tracking_type === 'bodyweight_reps') return `${fmtNum(s.reps, 0)} reps${s.weight_kg ? ` ${s.weight_kg > 0 ? '+' : '−'} ${fmtNum(Math.abs(s.weight_kg))} kg` : ''}`;
   return `${s.weight_kg === null ? '0' : fmtNum(s.weight_kg)} kg × ${s.reps === null ? '0' : fmtNum(s.reps, 0)}`;
 }
 

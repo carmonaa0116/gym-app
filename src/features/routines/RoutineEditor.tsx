@@ -1,7 +1,7 @@
 import { ArrowDown, ArrowUp, Link2, Plus, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { saveRoutine, type RoutineInput } from '../../data/actions';
-import { useExercises, useRoutineLines, useRoutines } from '../../data/queries';
+import { useExercises, useRoutineDoc } from '../../data/queries';
 import { Button, cx, Field, inputClass, NumberInput, Page } from '../../components/ui';
 import { ExercisePicker } from '../../components/ExercisePicker';
 import { closeOverlay } from '../../lib/nav';
@@ -11,8 +11,7 @@ type Line = RoutineInput['exercises'][number];
 const blank = (exercise_id: string): Line => ({ exercise_id, target_sets: 3, rep_min: 8, rep_max: 12, target_rir: null, rest_sec: null, superset_group: null, notes: null });
 
 export function RoutineEditor({ id }: { id?: string }) {
-  const routines = useRoutines();
-  const saved = useRoutineLines(id);
+  const doc = useRoutineDoc(id);
   const exercises = useExercises({ archived: true });
   const [ready, setReady] = useState(!id);
   const [name, setName] = useState('');
@@ -20,14 +19,13 @@ export function RoutineEditor({ id }: { id?: string }) {
   const [lines, setLines] = useState<Line[]>([]);
   const [picking, setPicking] = useState(false);
 
-  const routine = routines.find((r) => r.id === id);
   useEffect(() => {
-    if (ready || !routine) return;
-    setName(routine.name);
-    setNotes(routine.notes ?? '');
-    setLines(saved.map(({ id: _i, routine_id: _r, position: _p, updated_at: _u, synced_at: _s, deleted_at: _d, ...l }) => l));
+    if (ready || !doc) return;
+    setName(doc.routine.name);
+    setNotes(doc.routine.notes ?? '');
+    setLines(doc.lines.map(({ id: _i, routine_id: _r, position: _p, updated_at: _u, synced_at: _s, deleted_at: _d, ...l }) => l));
     setReady(true);
-  }, [routine, saved, ready]);
+  }, [doc, ready]);
 
   if (!ready) return <Page title="Rutina" onBack={closeOverlay}><div /></Page>;
 

@@ -16,6 +16,7 @@ export interface MetricsData {
     tracking_type: string;
     bodyweight_pct: number;
     secondary_muscles?: { muscle_id: string; factor: number }[];
+    deleted_at?: number | null;
   }[];
   workouts: {
     id: string;
@@ -117,7 +118,21 @@ export const RANGE_DAYS: Record<Range, number> = { '7d': 7, '30d': 30, '90d': 90
 
 const toDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 export const shiftDay = (day: string, days: number) => toDay(Date.parse(day) + days * DAY_MS);
-export const mondayOf = (day: string) => shiftDay(day, -((new Date(day).getUTCDay() + 6) % 7));
+
+export type WeekStart = 'monday' | 'sunday';
+export const parseWeekStart = (value: unknown): WeekStart => (value === 'sunday' ? 'sunday' : 'monday');
+/** Primer día de la semana en la que cae `day` */
+export const weekOf = (day: string, start: WeekStart = 'monday') => shiftDay(day, -((new Date(day).getUTCDay() + (start === 'sunday' ? 0 : 6)) % 7));
+
+/** Semanas seguidas con algún entreno. La actual suma si ya has entrenado y, si no, aún no rompe la racha. */
+export function weekStreak(days: string[], today: string, start: WeekStart = 'monday'): number {
+  const weeks = new Set(days.map((d) => weekOf(d, start)));
+  let week = weekOf(today, start);
+  if (!weeks.has(week)) week = shiftDay(week, -7);
+  let streak = 0;
+  for (; weeks.has(week); week = shiftDay(week, -7)) streak++;
+  return streak;
+}
 
 export function isDay(value: string): boolean {
   const ms = /^\d{4}-\d{2}-\d{2}$/.test(value) ? Date.parse(value) : NaN;
@@ -144,17 +159,17 @@ export function volumeStatus(
 
 // ---------- Resumen por músculo ----------
 
-export function computeOverview(data: MetricsData, range: Range, today: string): Overview {
+export function computeOverview(data: MetricsData, range: Range, today: string, weekStart: WeekStart = 'monday'): Overview {
   const { from, to } = periodFor(range, today);
   const all = flattenSets(data);
 
-  // Una fila por entreno y ejercicio, en el periodo ampliado hasta el lunes de su primera semana
-  const weekStart = mondayOf(from);
+  // Una fila por entreno y ejercicio, en el periodo ampliado hasta el principio de su primera semana
+  const firstWeek = weekOf(from, weekStart);
   const base = new Map<string, { workout_id: string; exercise_id: string; local_date: string; week: string; sets: number; kg: number }>();
   for (const s of all) {
-    if (s.local_date < weekStart || s.local_date > to) continue;
+    if (s.local_date < firstWeek || s.local_date > to) continue;
     const key = `${s.workout_id}|${s.exercise_id}`;
-    const row = base.get(key) ?? { workout_id: s.workout_id, exercise_id: s.exercise_id, local_date: s.local_date, week: mondayOf(s.local_date), sets: 0, kg: 0 };
+    const row = base.get(key) ?? { workout_id: s.workout_id, exercise_id: s.exercise_id, local_date: s.local_date, week: weekOf(s.local_date, weekStart), sets: 0, kg: 0 };
     row.sets += s.is_effective;
     row.kg += s.tonnage_kg;
     base.set(key, row);
@@ -232,6 +247,39 @@ export function computeOverview(data: MetricsData, range: Range, today: string):
     sessions: [...sessions.values()]
       .sort((a, b) => (a.local_date === b.local_date ? a.started_at - b.started_at : a.local_date < b.local_date ? -1 : 1))
       .map(({ started_at: _s, ...s }) => ({ ...s, tonnage_kg: round(s.tonnage_kg) })),
+  };
+}
+
+// ---------- Perfil propio ----------
+
+export interface Stats {
+  workouts: number;
+  streak: number;
+  /** Últimos 30 días */
+  tonnage_kg: number;
+  records: { exercise_id: string; exercise: string; top_weight_kg: number; e1rm_kg: number | null }[];
+}
+
+export function computeStats(data: MetricsData, today: string, weekStart: WeekStart = 'monday'): Stats {
+  const from = shiftDay(today, -29);
+  const finished = data.workouts.filter((w) => !w.deleted_at && w.ended_at != null);
+  const names = new Map(data.exercises.filter((e) => !e.deleted_at && e.tracking_type !== 'time').map((e) => [e.id, e.name]));
+
+  let kg = 0;
+  const best = new Map<string, { top: number; e1rm: number | null }>();
+  for (const s of flattenSets(data)) {
+    if (s.local_date >= from && s.local_date <= today) kg += s.tonnage_kg;
+    if (!s.is_effective || !s.reps || s.load_kg <= 0) continue;
+    const b = best.get(s.exercise_id) ?? { top: 0, e1rm: null };
+    best.set(s.exercise_id, { top: Math.max(b.top, s.load_kg), e1rm: s.e1rm_kg === null ? b.e1rm : Math.max(b.e1rm ?? 0, s.e1rm_kg) });
+  }
+  return {
+    workouts: finished.length,
+    streak: weekStreak(finished.map((w) => w.local_date), today, weekStart),
+    tonnage_kg: round(kg),
+    records: [...best].filter(([id]) => names.has(id))
+      .map(([id, b]) => ({ exercise_id: id, exercise: names.get(id)!, top_weight_kg: round(b.top, 2), e1rm_kg: b.e1rm === null ? null : round(b.e1rm) }))
+      .sort((a, b) => a.exercise.localeCompare(b.exercise, 'es')),
   };
 }
 

@@ -193,7 +193,7 @@ describe('sin sesión válida', () => {
   const ROUTES: [string, string][] = [
     ['GET', '/api/exercises'], ['GET', '/api/workouts/ana-w'], ['GET', '/api/export?format=json'], ['GET', '/api/analytics/overview'], ['POST', '/api/sync'],
     ['PUT', '/api/workouts/ana-w'], ['PATCH', '/api/exercises/ana-ex'], ['DELETE', '/api/routines/ana-r'], ['GET', '/api/auth/me'], ['PATCH', '/api/auth/me'], ['DELETE', '/api/auth/me'], ['GET', '/api/auth/sessions'],
-    ['POST', '/api/auth/password'], ['POST', '/api/auth/recovery'], ['GET', '/api/invites'], ['POST', '/api/invites'], ['GET', '/api/health'],
+    ['POST', '/api/auth/password'], ['POST', '/api/auth/recovery'], ['GET', '/api/invites'], ['POST', '/api/invites'], ['GET', '/api/health'], ['GET', '/api/group'], ['GET', '/api/group/ana'],
   ];
   test.each(ROUTES)('%s %s da 401 y no cambia nada', async (method, path) => {
     const before = await rowsOf(ana);
@@ -244,7 +244,7 @@ test('ninguna consulta de la API lee o escribe datos de usuario sin filtrar por 
   };
   await send('POST', '/api/sync', { cursor: {}, changes: anaData() });
   for (const path of ['/api/exercises', '/api/exercises/ana-ex', '/api/exercises/ana-ex/last', '/api/routines', '/api/workouts', '/api/workouts/ana-w', '/api/muscle-groups',
-    '/api/analytics/overview?range=all', '/api/analytics/exercises/ana-ex', '/api/export?format=json', '/api/export?format=csv']) await send('GET', path);
+    '/api/analytics/overview?range=all', '/api/analytics/exercises/ana-ex', '/api/group', '/api/group/ana', '/api/export?format=json', '/api/export?format=csv']) await send('GET', path);
   await send('PATCH', '/api/exercises/ana-ex', { secondary_muscles: [] });
   await send('PATCH', '/api/muscle-groups/chest', { sets_optimal_max: 18 });
   await send('POST', '/api/routines/ana-r/duplicate');

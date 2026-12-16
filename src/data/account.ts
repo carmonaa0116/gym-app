@@ -1,5 +1,6 @@
 /** Entrar, salir y todo lo que cambia la cuenta. Decide qué base local se abre. */
 import { derivePassword, normalizeUsername, type Account, type AvatarColor, type Invite, type SessionInfo } from '../../shared/account';
+import type { FriendProfile, Member } from '../../shared/group';
 import { getAdopting, getApiKey, loadAccount, saveAccount, setAdopting } from '../lib/prefs';
 import { closeAllOverlays } from '../lib/nav';
 import { stopRest } from '../lib/rest-timer';
@@ -143,7 +144,7 @@ const me = (): Account => {
 };
 
 export const refreshAccount = async () => update((await request<{ user: Account }>('GET', '/auth/me')).user);
-export const editProfile = async (change: { name?: string; color?: AvatarColor }) => update((await request<{ user: Account }>('PATCH', '/auth/me', change)).user);
+export const editProfile = async (change: { name?: string; color?: AvatarColor; is_private?: boolean }) => update((await request<{ user: Account }>('PATCH', '/auth/me', change)).user);
 
 export async function changePassword(current: string, next: string): Promise<void> {
   const { username } = me();
@@ -156,6 +157,9 @@ export const newRecoveryCode = async (current: string) =>
 
 export const listSessions = () => request<SessionInfo[]>('GET', '/auth/sessions');
 export const closeSession = (id: string) => request('DELETE', `/auth/sessions/${id}`);
+
+export const listMembers = () => request<Member[]>('GET', '/group');
+export const getFriend = (username: string) => request<FriendProfile>('GET', `/group/${encodeURIComponent(username)}`);
 
 export const listInvites = () => request<Invite[]>('GET', '/invites');
 export const createInvite = (body: { kind: 'signup' } | { kind: 'reset'; username: string }) => request<Invite & { code: string }>('POST', '/invites', body);

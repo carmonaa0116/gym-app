@@ -4,6 +4,7 @@ import { exerciseProgress, overview } from './routes/analytics';
 import { account, publicAuth } from './routes/auth';
 import { crud } from './routes/crud';
 import { exportData } from './routes/export';
+import { group } from './routes/group';
 import { invites } from './routes/invites';
 import { sync } from './routes/sync';
 
@@ -55,6 +56,7 @@ async function privateRoute(request: Request, env: Env, url: URL, segments: stri
     return exerciseProgress(env, userId, url, id);
   }
   if (area === 'auth') return account(request, env, session, segments.slice(1));
+  if (area === 'group' && segments.length <= 2) return group(request, env, session.user, name);
   if (area === 'invites' && segments.length <= 2) return invites(request, env, session.user, name);
   return crud(request, env, userId, url, segments);
 }

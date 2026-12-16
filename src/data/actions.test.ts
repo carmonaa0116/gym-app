@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
-  addExerciseToWorkout, addSet, addWarmups, discardWorkout, duplicateRoutine, ensureDefaults, finishWorkout, lastSession,
+  addExerciseToWorkout, addSet, addWarmups, copySharedRoutine, discardWorkout, duplicateRoutine, ensureDefaults, finishWorkout, lastSession,
   loadStarterExercises, moveToEnd, removeEntry, saveExercise, saveRoutine, startWorkout, swapExercise, updateSet,
 } from './actions';
+import type { SharedExercise, SharedRoutine } from '../../shared/group';
 import { freshDb } from './testkit';
 
 let db = freshDb();
@@ -163,5 +164,61 @@ describe('rutinas', () => {
     expect(after).toHaveLength(1);
     expect(after[0]!.exercise_id).toBe(b);
     expect(after[0]!.id).toBe(before[0]!.id); // se reutiliza la línea de la misma posición (la 0)
+  });
+});
+
+describe('copiar la rutina de un amigo', () => {
+  const shared = (id: string, name: string, extra: Partial<SharedExercise> = {}): SharedExercise => ({
+    id, name, primary_muscle: 'chest', secondary_muscles: [{ muscle_id: 'triceps', factor: 0.5 }], tracking_type: 'weight_reps', weight_step: 2.5, bar_weight: 20, default_rest_sec: 150, bodyweight_pct: 0, ...extra,
+  });
+  const routine = (...list: SharedExercise[]): SharedRoutine => ({
+    id: 'suya', name: 'Empuje', exercises: list.map((exercise, i) => ({ exercise, target_sets: 4, rep_min: 6, rep_max: 8, target_rir: 1, rest_sec: 120, superset_group: i < 2 ? 1 : null })),
+  });
+  const lines = async (id: string) => (await db.routine_exercises.where('routine_id').equals(id).toArray()).sort((a, b) => a.position - b.position);
+
+  it('crea una rutina propia, con los objetivos y en orden, lista para sincronizar', async () => {
+    const { id, created } = await copySharedRoutine(routine(shared('base-press-banca', 'Press banca'), shared('x1', 'Aperturas')), 'Ana', db);
+    expect(created).toBe(2);
+    expect(id).not.toBe('suya');
+    expect(await db.routines.get(id)).toMatchObject({ name: 'Empuje', notes: null, dirty: 1 });
+    expect((await lines(id)).map((l) => [l.target_sets, l.rep_min, l.rep_max, l.target_rir, l.rest_sec, l.superset_group])).toEqual([[4, 6, 8, 1, 120, 1], [4, 6, 8, 1, 120, 1]]);
+    const added = await db.exercises.toArray();
+    expect(added.find((e) => e.name === 'Aperturas')).toMatchObject({ secondary_muscles: [{ muscle_id: 'triceps', factor: 0.5 }], bar_weight: 20, default_rest_sec: 150, notes: null, dirty: 1 });
+    expect(added.find((e) => e.name === 'Aperturas')!.id).not.toBe('x1');
+  });
+
+  it('usa mis ejercicios aunque se escriban distinto, y no los toca', async () => {
+    const mine = await exercise('Elevación de gemelos', { default_rest_sec: 45, notes: 'mía' });
+    const { id, created } = await copySharedRoutine(routine(shared('z', ' elevacion de GEMELOS ')), 'Ana', db);
+    expect(created).toBe(0);
+    expect((await lines(id))[0]!.exercise_id).toBe(mine);
+    expect(await db.exercises.get(mine)).toMatchObject({ default_rest_sec: 45, notes: 'mía' });
+  });
+
+  it('reconoce un ejercicio básico que he renombrado, pero no uno que no tiene nada que ver', async () => {
+    await loadStarterExercises(db);
+    await saveExercise({ ...(await db.exercises.get('base-press-banca'))!, name: 'Bench' }, db);
+    const a = await copySharedRoutine(routine(shared('base-press-banca', 'Press banca')), 'Ana', db);
+    expect((await lines(a.id))[0]!.exercise_id).toBe('base-press-banca');
+    const b = await copySharedRoutine(routine(shared('base-press-banca', 'Sentadilla búlgara', { primary_muscle: 'quads' })), 'Ana', db);
+    expect(b.created).toBe(1);
+    expect((await lines(b.id))[0]!.exercise_id).not.toBe('base-press-banca');
+  });
+
+  it('el mismo ejercicio dos veces se crea una sola; un nombre repetido lleva el de su dueño', async () => {
+    const twice = routine(shared('q', 'Cruces'), shared('q', 'Cruces'));
+    expect((await copySharedRoutine(twice, 'Ana', db)).created).toBe(1);
+    const again = await copySharedRoutine(twice, 'Ana', db);
+    expect(again.created).toBe(0);
+    expect((await db.routines.get(again.id))?.name).toBe('Empuje (de Ana)');
+  });
+
+  it('un ejercicio que borré no vuelve a aparecer con su historial: se crea otro', async () => {
+    await loadStarterExercises(db);
+    await db.exercises.update('base-press-banca', { deleted_at: 5 });
+    const { id } = await copySharedRoutine(routine(shared('base-press-banca', 'Press banca')), 'Ana', db);
+    const used = (await lines(id))[0]!.exercise_id;
+    expect(used).not.toBe('base-press-banca');
+    expect(await db.exercises.get(used)).toMatchObject({ name: 'Press banca' });
   });
 });

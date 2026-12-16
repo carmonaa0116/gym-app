@@ -1,6 +1,6 @@
 import { createStore } from './store';
 
-export type Tab = 'train' | 'routines' | 'history' | 'analytics';
+export type Tab = 'train' | 'routines' | 'history' | 'analytics' | 'group';
 
 /** Pantallas que se abren encima de las pestañas */
 export type Overlay =
@@ -9,6 +9,8 @@ export type Overlay =
   | { kind: 'workout'; id: string }
   | { kind: 'settings' }
   | { kind: 'account' }
+  | { kind: 'profile' }
+  | { kind: 'friend'; username: string }
   | { kind: 'auth'; view: 'login' | 'claim' };
 
 export const tabStore = createStore<Tab>('train');

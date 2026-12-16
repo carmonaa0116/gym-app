@@ -74,7 +74,7 @@ async function register(request: Request, env: Env): Promise<Response> {
   if (!used!.meta.changes) throw badRequest('La invitación no es válida, ya se ha usado o ha caducado');
 
   await attempt.succeeded();
-  const user: Account = { id, username: account.username, name: account.name, color: account.color, is_admin: false, is_private: false };
+  const user: Account = { id, username: account.username, name: account.name, color: account.color, is_admin: false, is_private: false, created_at: now };
   return withCookie(json({ user, recovery_code: recovery.code }, 201), session.cookie);
 }
 
@@ -84,17 +84,18 @@ async function claim(request: Request, env: Env): Promise<Response> {
   const account = newAccount(await readJson(request));
   const recovery = await newRecovery();
   const session = await newSession(env, request, ADMIN_ID, 'recovery_hash', recovery.hash);
+  const now = Date.now();
 
   const [claimed] = await env.DB.batch([
     env.DB.prepare(
       `UPDATE users SET username = ?1, name = ?2, color = ?3, password_hash = ?4, recovery_hash = ?5, created_at = ?6
         WHERE id = ?7 AND password_hash IS NULL`,
-    ).bind(account.username, account.name, account.color, await hash(account.password), recovery.hash, Date.now(), ADMIN_ID),
+    ).bind(account.username, account.name, account.color, await hash(account.password), recovery.hash, now, ADMIN_ID),
     session.statement,
   ]);
   if (!claimed!.meta.changes) throw new HttpError(409, 'already_claimed', 'La cuenta del administrador ya está creada');
 
-  const user: Account = { id: ADMIN_ID, username: account.username, name: account.name, color: account.color, is_admin: true, is_private: false };
+  const user: Account = { id: ADMIN_ID, username: account.username, name: account.name, color: account.color, is_admin: true, is_private: false, created_at: now };
   return withCookie(json({ user, recovery_code: recovery.code }, 201), session.cookie);
 }
 
@@ -172,9 +173,11 @@ export async function account(request: Request, env: Env, session: Session, segm
 
 async function editProfile(env: Env, user: Account, body: Body): Promise<Account> {
   const fields = Object.keys(body);
-  if (!fields.length || fields.some((f) => f !== 'name' && f !== 'color')) throw badRequest('Solo se pueden cambiar el nombre y el color');
-  const next = { ...user, name: 'name' in body ? displayName(body) : user.name, color: 'color' in body ? avatarColor(body) : user.color };
-  await env.DB.prepare('UPDATE users SET name = ?, color = ? WHERE id = ?').bind(next.name, next.color, user.id).run();
+  if (!fields.length || fields.some((f) => !['name', 'color', 'is_private'].includes(f))) throw badRequest('Solo se pueden cambiar el nombre, el color y la privacidad');
+  if ('is_private' in body && typeof body.is_private !== 'boolean') throw badRequest('is_private debe ser true o false');
+  const next: Account = { ...user, name: 'name' in body ? displayName(body) : user.name, color: 'color' in body ? avatarColor(body) : user.color,
+    is_private: 'is_private' in body ? body.is_private === true : user.is_private };
+  await env.DB.prepare('UPDATE users SET name = ?, color = ?, is_private = ? WHERE id = ?').bind(next.name, next.color, Number(next.is_private), user.id).run();
   return next;
 }
 
@@ -183,7 +186,7 @@ async function deleteAccount(env: Env, user: Account, body: Body): Promise<Respo
   if (normalizeUsername(text(body, 'username')) !== user.username) throw badRequest('Escribe tu usuario para confirmar');
   if (user.is_admin) throw new HttpError(409, 'last_admin', 'El administrador no puede borrar su cuenta: nadie podría invitar ni recuperar cuentas');
 
-  const own = ['sets', 'workout_exercises', 'workouts', 'routine_exercises', 'routines', 'exercise_secondary_muscles', 'exercises', 'muscle_targets', 'settings', 'sessions', 'invites'];
+  const own = ['sets', 'workout_exercises', 'workouts', 'routine_exercises', 'routines', 'exercise_secondary_muscles', 'exercises', 'muscle_targets', 'settings', 'sessions', 'invites', 'profile_cache'];
   await env.DB.batch([
     ...own.map((table) => env.DB.prepare(`DELETE FROM ${table} WHERE user_id = ?`).bind(user.id)),
     env.DB.prepare('DELETE FROM login_attempts WHERE key IN (?, ?)').bind(`user:${user.username}`, `reset:${user.username}`),

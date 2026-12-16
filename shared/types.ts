@@ -142,7 +142,7 @@ export interface Overview {
   range: Range;
   from: string | null;
   to: string;
-  /** Solo semanas y músculos con trabajo. `week` es el lunes. */
+  /** Solo semanas y músculos con trabajo. `week` es su primer día (lunes o domingo, según el ajuste). */
   weekly: { week: string; muscle_id: string; sets: number; tonnage_kg: number }[];
   /** Todos los músculos, también los que están a cero */
   muscles: {

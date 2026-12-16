@@ -55,6 +55,15 @@ describe('entreno completo en el móvil', () => {
     await page.getByText('Rutina guardada').waitFor({ state: 'detached', timeout: 6000 });
   });
 
+  it('al abrir una rutina guardada siempre salen sus ejercicios', async () => {
+    for (let i = 0; i < 15; i++) {
+      await page.getByRole('button', { name: /^Empuje A/ }).click();
+      await page.getByRole('button', { name: 'Guardar rutina' }).waitFor();
+      expect(await page.getByText('Descanso (vacío = el del ejercicio)').count(), `vez ${i + 1}`).toBe(2);
+      await page.getByRole('button', { name: 'Volver' }).click();
+    }
+  });
+
   it('empieza la rutina, anota series y arranca el descanso', async () => {
     await page.getByRole('button', { name: 'Entrenar' }).click();
     await page.getByRole('button', { name: /Empuje A/ }).click();
@@ -277,6 +286,76 @@ describe('cuentas', () => {
     await friend.getByText('Press banca', { exact: true }).waitFor();
   });
 
+  it('en Grupo se ve a los demás, con sus récords y entrenos', async () => {
+    await friend.getByRole('button', { name: 'Grupo' }).click();
+    await friend.getByRole('button', { name: /Alejandro/ }).waitFor();
+    await snap('40-grupo');
+    await friend.getByRole('button', { name: /Alejandro/ }).click();
+    await friend.getByRole('list', { name: 'Resumen' }).getByText('Semana de racha').waitFor();
+    await friend.getByText('60 kg × 9').waitFor();
+    await snap('41-amigo-records');
+    await friend.getByRole('radio', { name: 'Entrenos' }).click();
+    await friend.getByText('Empuje A').waitFor();
+    await snap('42-amigo-entrenos');
+  });
+
+  it('copia una rutina y queda como suya', async () => {
+    await friend.getByRole('radio', { name: 'Rutinas' }).click();
+    await snap('43-amigo-rutinas');
+    await friend.getByRole('button', { name: 'Copiar Empuje A a mis rutinas' }).click();
+    await friend.getByText('Rutina copiada').waitFor();
+    await friend.getByRole('button', { name: 'Ver', exact: true }).click();
+    await friend.getByRole('heading', { name: 'Press banca' }).or(friend.getByText('Press banca', { exact: true })).first().waitFor();
+    await snap('44-rutina-copiada');
+    await expect.poll(async () => (await remote(friend, '/api/routines')).data.map((r: any) => [r.name, r.exercises.length]), { timeout: 15_000 }).toEqual([['Empuje A', 2]]);
+    expect((await remote(friend, '/api/exercises')).data).toHaveLength(23); // ya los tenía: no crea ninguno
+  });
+
+  it('con el perfil privado solo se ve nombre y avatar, y sin red se explica', async () => {
+    await openAccount(page);
+    await page.getByRole('checkbox', { name: 'Perfil privado' }).click();
+    await page.getByText('Los demás solo ven tu nombre y tu avatar.').waitFor();
+    await page.getByText('Privacidad').scrollIntoViewIfNeeded();
+    await shot('45-privacidad');
+    await friend.getByRole('button', { name: 'Entrenar' }).click();
+    await friend.getByRole('button', { name: 'Grupo' }).click();
+    await friend.getByText('Perfil privado').waitFor();
+    expect(await friend.getByRole('button', { name: /Alejandro/ }).count()).toBe(0);
+    await snap('46-grupo-privado');
+
+    await friendContext.setOffline(true);
+    await friend.getByRole('button', { name: 'Entrenar' }).click();
+    await friend.getByRole('button', { name: 'Grupo' }).click();
+    await friend.getByText('Para ver a tus amigos hace falta internet').waitFor();
+    await snap('47-grupo-sin-red');
+    await friendContext.setOffline(false);
+    await friend.getByRole('button', { name: 'Reintentar' }).click();
+    await friend.getByText('Perfil privado').waitFor();
+  });
+
+  it('mi perfil enseña mis números, también sin red', async () => {
+    await context.setOffline(true);
+    await page.getByRole('button', { name: 'Grupo' }).click();
+    await page.getByRole('button', { name: /Tu perfil/ }).click();
+    await page.getByText('1RM 78 kg').waitFor();
+    await shot('48-mi-perfil');
+    await context.setOffline(false);
+  });
+
+  it('el inicio de semana y el descanso por defecto se aplican', async () => {
+    await page.getByRole('button', { name: 'Entrenar' }).click();
+    await page.getByRole('button', { name: 'Ajustes' }).click();
+    await page.getByRole('radio', { name: 'Domingo' }).click();
+    await page.getByLabel('Descanso por defecto').last().fill('150');
+    await page.getByRole('region', { name: 'Entrenamiento' }).scrollIntoViewIfNeeded();
+    await shot('49-ajustes');
+    await page.getByRole('button', { name: 'Rutinas' }).click();
+    await page.getByRole('radio', { name: 'Ejercicios' }).click();
+    await page.getByRole('button', { name: 'Nuevo ejercicio' }).click();
+    await page.waitForFunction(() => [...document.querySelectorAll('input')].some((i) => i.value === '150'));
+    await page.getByRole('button', { name: 'Volver' }).click();
+  });
+
   it('borra su cuenta y desaparece del servidor', async () => {
     await openAccount(friend);
     await friend.getByRole('button', { name: 'Borrar mi cuenta' }).click();
@@ -288,5 +367,6 @@ describe('cuentas', () => {
     expect((await remote(page, '/api/workouts')).data.items).toHaveLength(1);
   });
 
-  it('sin errores en las pantallas', () => expect([...errors, ...friendErrors]).toEqual([]));
+  it('sin errores en las pantallas', () => // Sin red a propósito: ese aviso del navegador es el esperado
+    expect([...errors, ...friendErrors].filter((e) => !e.includes('ERR_INTERNET_DISCONNECTED'))).toEqual([]));
 });

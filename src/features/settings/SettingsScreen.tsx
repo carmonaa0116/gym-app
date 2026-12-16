@@ -5,10 +5,12 @@ import { buildCsv, buildJson, loadTables, saveFile } from '../../data/export';
 import { useExercises, useMuscles, useSetting } from '../../data/queries';
 import { saveSetting, updateRows } from '../../data/repo';
 import { syncNow, syncStatus } from '../../data/sync-runner';
-import { Button, cx, Field, inputClass, NumberInput, Page } from '../../components/ui';
+import { Button, cx, Field, NumberInput, Page, Segmented } from '../../components/ui';
 import { fmtDuration } from '../../lib/format';
 import { closeOverlay, openOverlay } from '../../lib/nav';
 import { toast } from '../../lib/toast';
+import { DEFAULT_REST } from '../../lib/training';
+import { parseWeekStart } from '../../../shared/metrics';
 import { Avatar } from '../account/parts';
 
 const PLATES = [25, 20, 15, 10, 5, 2.5, 1.25, 0.5];
@@ -39,8 +41,11 @@ function AccountCard() {
 
 export function SettingsScreen() {
   const status = syncStatus.use();
+  const saved = status.state === 'idle' && !status.pending;
   const bodyweight = useSetting<number | null>('bodyweight_kg', null);
   const plates = useSetting<number[]>('plates', [25, 20, 15, 10, 5, 2.5, 1.25]);
+  const weekStart = parseWeekStart(useSetting('week_start', 'monday'));
+  const rest = useSetting('default_rest_sec', DEFAULT_REST);
   const muscles = useMuscles();
   const exercises = useExercises();
 
@@ -63,9 +68,9 @@ export function SettingsScreen() {
         <section aria-label="Sincronización" className="space-y-3">
           <h2 className="text-lg font-extrabold">Sincronización</h2>
           <div className="rounded-2xl bg-surface p-4">
-            <p className={cx('flex items-center gap-2 font-bold', status.state === 'idle' ? 'text-plate-green' : status.state === 'syncing' ? 'text-plate-blue' : status.state === 'offline' ? 'text-dim' : 'text-plate-red')}>
-              {status.state === 'idle' && <Check size={18} strokeWidth={3} />}
-              {STATE_TEXT[status.state]}
+            <p className={cx('flex items-center gap-2 font-bold', saved ? 'text-plate-green' : status.state === 'syncing' || status.state === 'idle' ? 'text-plate-blue' : status.state === 'offline' ? 'text-dim' : 'text-plate-red')}>
+              {saved && <Check size={18} strokeWidth={3} />}
+              {status.state === 'idle' && !saved ? 'Cambios por enviar' : STATE_TEXT[status.state]}
             </p>
             <p className="mt-1 text-sm text-dim">
               {status.pending ? `${status.pending} cambios pendientes de enviar` : 'Nada pendiente'}
@@ -80,6 +85,18 @@ export function SettingsScreen() {
           <h2 className="text-lg font-extrabold">Peso corporal</h2>
           <Field label="Tu peso actual" hint="Cuenta en dominadas, fondos y otros ejercicios con tu propio peso. Cada entreno guarda el peso del día.">
             <NumberInput label="Peso corporal" unit="kg" value={bodyweight} onChange={(v) => void saveSetting('bodyweight_kg', v)} />
+          </Field>
+        </section>
+
+        <section aria-label="Entrenamiento" className="space-y-4">
+          <h2 className="text-lg font-extrabold">Entrenamiento</h2>
+          <div>
+            <span className="mb-1.5 block text-sm font-semibold text-dim">La semana empieza en</span>
+            <Segmented label="Inicio de semana" value={weekStart} onChange={(v) => void saveSetting('week_start', v)} options={[{ value: 'monday', label: 'Lunes' }, { value: 'sunday', label: 'Domingo' }]} />
+            <p className="mt-1 text-xs text-faint">Cambia las series por semana y tu racha.</p>
+          </div>
+          <Field label="Descanso por defecto" hint="Para los ejercicios que crees a partir de ahora. Los que ya tienes no cambian.">
+            <NumberInput label="Descanso por defecto" unit="s" value={rest} onChange={(v) => v !== null && v >= 5 && v <= 1800 && void saveSetting('default_rest_sec', Math.round(v))} />
           </Field>
         </section>
 

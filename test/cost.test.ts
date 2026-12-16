@@ -11,7 +11,7 @@ async function rowsRead(path: string): Promise<number> {
     raw: s,
     bind: (...args: unknown[]) => wrap(s.bind(...args)),
     all: async () => count(await s.all()),
-    first: async () => count(await s.all()).results[0] ?? null,
+    first: async (column?: string) => { const row = count(await s.all()).results[0] ?? null; return column && row ? row[column] : row; },
   });
   const DB = {
     prepare: (sql: string) => wrap(env.DB.prepare(sql)),

@@ -1,4 +1,4 @@
-import { BarChart3, Dumbbell, History, ListChecks, X } from 'lucide-react';
+import { BarChart3, Dumbbell, History, ListChecks, Users, X } from 'lucide-react';
 import { useEffect } from 'react';
 import { accessStore } from './data/access';
 import { openSavedAccess } from './data/account';
@@ -12,6 +12,9 @@ import { dismissToast, toastStore } from './lib/toast';
 import { AccountScreen } from './features/account/AccountScreen';
 import { AuthScreen } from './features/account/AuthScreen';
 import { AnalyticsScreen } from './features/analytics/AnalyticsScreen';
+import { FriendScreen } from './features/group/FriendScreen';
+import { GroupScreen } from './features/group/GroupScreen';
+import { ProfileScreen } from './features/group/ProfileScreen';
 import { HistoryScreen } from './features/history/HistoryScreen';
 import { WorkoutDetail } from './features/history/WorkoutDetail';
 import { ExerciseEditor } from './features/routines/ExerciseEditor';
@@ -26,6 +29,7 @@ const TABS: { id: Tab; label: string; icon: typeof Dumbbell }[] = [
   { id: 'routines', label: 'Rutinas', icon: ListChecks },
   { id: 'history', label: 'Historial', icon: History },
   { id: 'analytics', label: 'Análisis', icon: BarChart3 },
+  { id: 'group', label: 'Grupo', icon: Users },
 ];
 
 function SyncDot() {
@@ -90,10 +94,13 @@ function App() {
         {tab === 'routines' && <RoutinesScreen />}
         {tab === 'history' && <HistoryScreen />}
         {tab === 'analytics' && <AnalyticsScreen />}
+        {tab === 'group' && <GroupScreen />}
         {top && (
           <div className="absolute inset-0 z-20 bg-bg">
             {top.kind === 'settings' && <SettingsScreen />}
             {top.kind === 'account' && <AccountScreen />}
+            {top.kind === 'profile' && <ProfileScreen />}
+            {top.kind === 'friend' && <FriendScreen key={top.username} username={top.username} />}
             {top.kind === 'auth' && <AuthScreen start={top.view} onBack={closeOverlay} />}
             {top.kind === 'routine' && <RoutineEditor key={top.id ?? 'new'} id={top.id} />}
             {top.kind === 'exercise' && <ExerciseEditor key={top.id ?? 'new'} id={top.id} />}
@@ -102,7 +109,7 @@ function App() {
         )}
       </main>
       <RestBar />
-      <nav aria-label="Secciones" className="pb-safe grid grid-cols-4 border-t border-line bg-bg">
+      <nav aria-label="Secciones" className="pb-safe grid grid-cols-5 border-t border-line bg-bg">
         {TABS.map(({ id, label, icon: Icon }) => (
           <button key={id} aria-current={tab === id && !top ? 'page' : undefined} onClick={() => goTab(id)}
             className={cx('flex min-h-16 flex-col items-center justify-center gap-0.5 text-xs font-bold', tab === id ? 'text-plate-yellow' : 'text-faint')}>
