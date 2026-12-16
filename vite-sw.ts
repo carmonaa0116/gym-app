@@ -26,7 +26,7 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   if (request.method !== 'GET' || url.origin !== location.origin || url.pathname.startsWith('/api/')) return;
   if (request.mode === 'navigate') {
-    event.respondWith(caches.match('/index.html').then((hit) => hit || fetch(request)));
+    event.respondWith(caches.match('/').then((hit) => hit || fetch(request)));
     return;
   }
   event.respondWith(caches.match(request).then((hit) => hit || fetch(request)));
@@ -52,10 +52,13 @@ export function serviceWorker(): Plugin {
         .map((f) => '/' + relative(outDir, f).replaceAll('\\', '/'))
         .filter((f) => f !== '/sw.js' && !f.endsWith('.map'))
         .sort();
+      // Cloudflare redirige /index.html a /, y el navegador se niega a abrir una página redirigida
+      // que salga de la caché: se guarda y se busca como '/'
+      const cached = files.map((f) => (f === '/index.html' ? '/' : f));
       const version = createHash('sha256')
-        .update(files.map((f) => f + readFileSync(join(outDir, f)).length).join())
+        .update(SW).update(files.map((f) => f + createHash('sha256').update(readFileSync(join(outDir, f))).digest('hex')).join())
         .digest('hex').slice(0, 10);
-      writeFileSync(join(outDir, 'sw.js'), SW.replace('__VERSION__', version).replace('__FILES__', JSON.stringify(files)));
+      writeFileSync(join(outDir, 'sw.js'), SW.replace('__VERSION__', version).replace('__FILES__', JSON.stringify(cached)));
     },
   };
 }

@@ -123,3 +123,170 @@ describe('entreno completo en el móvil', () => {
     expect(errors).toEqual([]);
   });
 });
+
+// ---------- Cuentas: el mismo móvil pasa a tener cuenta, y luego entra un amigo ----------
+
+const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Mobile/15E148 Safari/604.1';
+/** Lo que ve el servidor con la sesión abierta en esa página */
+const remote = (p: Page, path: string) => p.evaluate(async (u) => { const r = await fetch(u); return { status: r.status, data: await r.json() as any }; }, path);
+const openAccount = async (p: Page) => {
+  await p.getByRole('button', { name: 'Entrenar' }).click();
+  await p.getByRole('button', { name: 'Ajustes' }).click();
+  await p.getByRole('button', { name: /contraseña, dispositivos y salir/ }).click();
+  await p.getByRole('heading', { name: 'Tu cuenta' }).waitFor();
+};
+
+describe('cuentas', () => {
+  let friendContext: BrowserContext;
+  let friend: Page;
+  let invitation = '';
+  let recovery = '';
+  const friendErrors: string[] = [];
+  const snap = (name: string) => friend.screenshot({ path: `${SHOTS}/${name}.png` });
+
+  beforeAll(async () => {
+    friendContext = await browser.newContext({
+      viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: 'es-ES', timezoneId: 'Europe/Madrid', userAgent: IPHONE,
+    });
+    friend = await friendContext.newPage();
+    friend.on('pageerror', (e) => friendErrors.push(String(e)));
+  });
+  afterAll(async () => { await friendContext?.close(); });
+
+  it('quien ya usaba la app crea su cuenta sin pegar la clave y conserva todo', async () => {
+    await page.getByRole('button', { name: 'Entrenar' }).click();
+    await shot('20-aviso-crear-cuenta');
+    await page.getByRole('button', { name: /^Crea tu cuenta/ }).click();
+    await page.getByLabel('Tu nombre').fill('Alejandro');
+    await page.getByLabel('Usuario').fill('Alejandro');
+    await page.getByLabel('Contraseña', { exact: true }).fill('corta');
+    await page.getByRole('button', { name: 'Crear cuenta' }).click();
+    await page.getByRole('alert').getByText('al menos 10 caracteres').waitFor();
+    await shot('21-crear-cuenta-error');
+    await page.getByLabel('Contraseña', { exact: true }).fill('contraseña larga');
+    await page.getByRole('button', { name: 'Crear cuenta' }).click();
+    await page.getByRole('heading', { name: 'Guarda este código' }).waitFor();
+    await shot('22-codigo-recuperacion');
+    // No se puede salir a medias tocando la barra de abajo
+    await expect(page.getByRole('button', { name: 'Historial' }).click({ timeout: 800 })).rejects.toThrow();
+    await page.getByRole('button', { name: 'Ya lo he guardado' }).click();
+
+    await page.getByRole('button', { name: 'Historial' }).click();
+    await page.getByText('Empuje A').first().waitFor();
+    expect((await remote(page, '/api/workouts')).data.items).toHaveLength(1);
+    expect((await fetch(`${base()}/api/workouts`, { headers: { 'X-API-KEY': key() } })).status).toBe(401);
+    // La base antigua se retira sola cuando todo está a salvo en la nueva
+    await expect.poll(() => page.evaluate(async () => (await indexedDB.databases()).map((d) => d.name)), { timeout: 15_000 }).toEqual(['gym-admin']);
+  });
+
+  it('el administrador crea una invitación', async () => {
+    await openAccount(page);
+    await shot('23-tu-cuenta');
+    await page.getByRole('button', { name: 'Invitar a alguien' }).click();
+    invitation = (await page.getByTestId('code').textContent())!;
+    expect(invitation).toMatch(/^(\w{4}-){3}\w{4}$/);
+    await page.waitForTimeout(300); // animación de la hoja
+    await shot('24-invitacion');
+    await page.getByRole('button', { name: 'Cerrar', exact: true }).click();
+    await page.getByText('Invitación sin usar').waitFor();
+    await page.getByText('Invitación sin usar').scrollIntoViewIfNeeded();
+    await shot('25-invitaciones');
+  });
+
+  it('un amigo ve cómo instalarla y se registra pegando el mensaje entero', async () => {
+    await friend.goto(base());
+    await friend.getByRole('heading', { name: 'Instala Gym en tu móvil' }).waitFor();
+    await snap('30-instalar');
+    await friend.getByRole('button', { name: 'Seguir sin instalar' }).click();
+    await friend.getByRole('heading', { name: 'Entra en tu cuenta' }).waitFor();
+    await snap('31-entrar');
+    await friend.getByRole('button', { name: 'Crear cuenta' }).click();
+    await friend.getByLabel('Código de invitación').fill(`Te invito a Gym. Pega este código: ${invitation} Sirve una vez`);
+    expect(await friend.getByLabel('Código de invitación').inputValue()).toBe(invitation);
+    await friend.getByLabel('Tu nombre').fill('Berto');
+    await friend.getByLabel('Usuario').fill('alejandro');
+    await friend.getByLabel('Contraseña', { exact: true }).fill('contraseña de berto');
+    await friend.getByRole('button', { name: 'Crear cuenta' }).click();
+    await friend.getByRole('alert').getByText('Ese usuario ya está cogido').waitFor();
+    await friend.getByLabel('Usuario').fill('berto');
+    await snap('32-registro');
+    await friend.getByRole('button', { name: 'Crear cuenta' }).click();
+    await friend.getByRole('heading', { name: 'Guarda este código' }).waitFor();
+    recovery = (await friend.getByTestId('code').textContent())!;
+    await friend.getByRole('button', { name: 'Ya lo he guardado' }).click();
+  });
+
+  it('empieza vacío, con los mismos ejercicios básicos, y no ve nada del otro', async () => {
+    await friend.getByRole('button', { name: 'Cargar ejercicios básicos' }).click();
+    await friend.getByText('23 ejercicios añadidos').waitFor();
+    await friend.getByRole('button', { name: 'Historial' }).click();
+    await friend.getByText('Todavía no has terminado ningún entreno').waitFor();
+    await expect.poll(async () => (await remote(friend, '/api/exercises')).data.length, { timeout: 15_000 }).toBe(23);
+    expect((await remote(friend, '/api/workouts')).data.items).toEqual([]);
+  });
+
+  it('sin red, la app se abre y se puede entrenar', async () => {
+    await friend.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
+    await friendContext.setOffline(true);
+    await friend.reload();
+    await friend.getByRole('button', { name: 'Entreno libre' }).click();
+    await friend.getByRole('button', { name: 'Terminar' }).waitFor();
+    await friendContext.setOffline(false);
+  });
+
+  it('con la sesión caducada sigue entrenando y, al volver a entrar, se sube todo', async () => {
+    await friendContext.clearCookies();
+    await friend.reload();
+    await friend.getByRole('button', { name: 'Terminar' }).click();
+    await friend.getByRole('alertdialog').getByRole('button').last().click();
+    await friend.getByRole('button', { name: /^Vuelve a entrar/ }).waitFor();
+    await snap('33-sesion-caducada');
+    await friend.getByRole('button', { name: /^Vuelve a entrar/ }).click();
+    expect(await friend.getByLabel('Usuario').inputValue()).toBe('berto');
+    await friend.getByLabel('Contraseña', { exact: true }).fill('me equivoco');
+    await friend.getByRole('button', { name: 'Entrar', exact: true }).click();
+    await friend.getByRole('alert').getByText('no son correctos').waitFor();
+    await snap('34-entrar-error');
+    await friend.getByLabel('Contraseña', { exact: true }).fill('contraseña de berto');
+    await friend.getByRole('button', { name: 'Entrar', exact: true }).click();
+    await friend.getByRole('button', { name: /^Vuelve a entrar/ }).waitFor({ state: 'detached' });
+    await friend.getByRole('button', { name: 'Entreno libre' }).waitFor();
+  });
+
+  it('cierra sesión, se borra el móvil y con el código de recuperación pone otra contraseña', async () => {
+    await openAccount(friend);
+    await snap('35-cuenta-amigo');
+    expect(await friend.getByRole('button', { name: 'Invitar a alguien' }).count()).toBe(0);
+    await friend.getByRole('button', { name: 'Cerrar sesión', exact: true }).click();
+    await friend.getByRole('alertdialog').getByRole('button', { name: 'Cerrar sesión' }).click();
+    await friend.getByRole('heading', { name: 'Entra en tu cuenta' }).waitFor();
+    await expect.poll(() => friend.evaluate(async () => (await indexedDB.databases()).length)).toBe(0);
+
+    await friend.getByRole('button', { name: '¿Has olvidado la contraseña?' }).click();
+    await friend.getByLabel('Usuario').fill('berto');
+    await friend.getByLabel('Código de recuperación').fill(recovery.toLowerCase());
+    await friend.getByLabel('Contraseña nueva', { exact: true }).fill('otra contraseña');
+    await snap('36-olvidada');
+    await friend.getByRole('button', { name: 'Cambiar contraseña' }).click();
+    await friend.getByRole('heading', { name: 'Guarda este código' }).waitFor();
+    expect(await friend.getByTestId('code').textContent()).not.toBe(recovery);
+    await friend.getByRole('button', { name: 'Ya lo he guardado' }).click();
+    // Los datos han vuelto
+    await friend.getByRole('button', { name: 'Rutinas' }).click();
+    await friend.getByRole('radio', { name: 'Ejercicios' }).click();
+    await friend.getByText('Press banca', { exact: true }).waitFor();
+  });
+
+  it('borra su cuenta y desaparece del servidor', async () => {
+    await openAccount(friend);
+    await friend.getByRole('button', { name: 'Borrar mi cuenta' }).click();
+    await friend.getByLabel('Escribe berto para confirmar').fill('berto');
+    await snap('37-borrar-cuenta');
+    await friend.getByRole('button', { name: 'Borrar para siempre' }).click();
+    await friend.getByRole('heading', { name: 'Entra en tu cuenta' }).waitFor();
+    expect((await remote(friend, '/api/auth/me')).status).toBe(401);
+    expect((await remote(page, '/api/workouts')).data.items).toHaveLength(1);
+  });
+
+  it('sin errores en las pantallas', () => expect([...errors, ...friendErrors]).toEqual([]));
+});

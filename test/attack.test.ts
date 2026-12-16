@@ -98,6 +98,8 @@ describe('modificar y borrar', () => {
     ['PUT', '/api/workouts/ana-w', nested],
     ['POST', '/api/exercises', { id: 'ana-ex', name: 'pisado', primary_muscle: 'back', user_id: 'ana' }],
     ['POST', '/api/auth/logout'],
+    ['PATCH', '/api/auth/me', { name: 'pisado', color: 'red' }],
+    ['DELETE', '/api/auth/me', { username: 'berto' }],
   ];
 
   test.each(WRITES)('%s %s no toca nada de Ana', async (method, path, body) => {
@@ -105,8 +107,8 @@ describe('modificar y borrar', () => {
     const r = await berto.api(method, path, body);
     expect(leaks({ ...r.data, id: null })).toBe(false);
     expect(await rowsOf(ana)).toEqual(before);
-    if (['PATCH', 'DELETE'].includes(method) && !path.includes('muscle')) expect(r.status).toBe(404);
-    expect((await ana.api('GET', '/api/auth/me')).status).toBe(200);
+    if (['PATCH', 'DELETE'].includes(method) && path.includes('ana-')) expect(r.status).toBe(404);
+    expect((await ana.api('GET', '/api/auth/me')).data.user).toMatchObject({ username: 'ana', name: 'ana', color: 'yellow' });
   });
 
   test.each([
@@ -190,7 +192,7 @@ describe('sincronizar', () => {
 describe('sin sesión válida', () => {
   const ROUTES: [string, string][] = [
     ['GET', '/api/exercises'], ['GET', '/api/workouts/ana-w'], ['GET', '/api/export?format=json'], ['GET', '/api/analytics/overview'], ['POST', '/api/sync'],
-    ['PUT', '/api/workouts/ana-w'], ['PATCH', '/api/exercises/ana-ex'], ['DELETE', '/api/routines/ana-r'], ['GET', '/api/auth/me'], ['GET', '/api/auth/sessions'],
+    ['PUT', '/api/workouts/ana-w'], ['PATCH', '/api/exercises/ana-ex'], ['DELETE', '/api/routines/ana-r'], ['GET', '/api/auth/me'], ['PATCH', '/api/auth/me'], ['DELETE', '/api/auth/me'], ['GET', '/api/auth/sessions'],
     ['POST', '/api/auth/password'], ['POST', '/api/auth/recovery'], ['GET', '/api/invites'], ['POST', '/api/invites'], ['GET', '/api/health'],
   ];
   test.each(ROUTES)('%s %s da 401 y no cambia nada', async (method, path) => {

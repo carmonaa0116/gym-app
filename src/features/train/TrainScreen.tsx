@@ -1,5 +1,6 @@
 import { Dumbbell, Play, Settings } from 'lucide-react';
 import { useMemo } from 'react';
+import { accessStore } from '../../data/access';
 import { loadStarterExercises, startWorkout } from '../../data/actions';
 import { useActiveWorkout, useAllRoutineLines, useExercises, useFinishedWorkouts, useRoutines } from '../../data/queries';
 import { syncStatus } from '../../data/sync-runner';
@@ -16,12 +17,22 @@ export function TrainScreen() {
   return <StartScreen />;
 }
 
+function Notice({ title, children, onClick }: { title: string; children: string; onClick: () => void }) {
+  return (
+    <button onClick={onClick} className="w-full rounded-2xl bg-plate-blue/15 p-4 text-left text-plate-blue active:bg-plate-blue/25">
+      <span className="block font-extrabold">{title}</span>
+      <span className="text-sm">{children}</span>
+    </button>
+  );
+}
+
 function StartScreen() {
   const routines = useRoutines().filter((r) => !r.archived_at);
   const lines = useAllRoutineLines();
   const exercises = useExercises();
   const finished = useFinishedWorkouts();
   const status = syncStatus.use();
+  const access = accessStore.use();
 
   const lastDone = useMemo(() => {
     const m = new Map<string, string>();
@@ -39,11 +50,11 @@ function StartScreen() {
       </header>
 
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-3 pb-8 pt-4">
-        {status.state === 'nokey' && (
-          <button onClick={() => openOverlay({ kind: 'settings' })} className="w-full rounded-2xl bg-plate-blue/15 p-4 text-left text-plate-blue active:bg-plate-blue/25">
-            <span className="block font-extrabold">Los datos solo están en este móvil</span>
-            <span className="text-sm">Añade tu clave en Ajustes para guardarlos también en tu servidor.</span>
-          </button>
+        {access.kind === 'legacy' && (
+          <Notice title="Crea tu cuenta" onClick={() => openOverlay({ kind: 'auth', view: 'claim' })}>Elige usuario y contraseña. Tus entrenos pasan a tu cuenta y no se pierde nada.</Notice>
+        )}
+        {access.kind === 'account' && status.state === 'auth' && (
+          <Notice title="Vuelve a entrar" onClick={() => openOverlay({ kind: 'auth', view: 'login' })}>Tu sesión ha caducado. Puedes seguir entrenando: todo se guarda en este móvil y se subirá al entrar.</Notice>
         )}
 
         <Button tone="primary" block className="min-h-20 text-2xl" onClick={() => begin()}>

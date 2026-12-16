@@ -139,6 +139,8 @@ export async function account(request: Request, env: Env, session: Session, segm
   if (segments.length > 2) throw notFound('Ruta desconocida');
 
   if (route === 'GET me') return json({ user });
+  if (route === 'PATCH me') return json({ user: await editProfile(env, user, await readJson(request)) });
+  if (route === 'DELETE me') return deleteAccount(env, user, await readJson(request));
   if (route === 'POST logout') {
     await env.DB.prepare('DELETE FROM sessions WHERE id = ? AND user_id = ?').bind(sessionId, user.id).run();
     return noContent({ 'Set-Cookie': expiredCookie() });
@@ -168,6 +170,28 @@ export async function account(request: Request, env: Env, session: Session, segm
   throw notFound('Ruta desconocida');
 }
 
+async function editProfile(env: Env, user: Account, body: Body): Promise<Account> {
+  const fields = Object.keys(body);
+  if (!fields.length || fields.some((f) => f !== 'name' && f !== 'color')) throw badRequest('Solo se pueden cambiar el nombre y el color');
+  const next = { ...user, name: 'name' in body ? displayName(body) : user.name, color: 'color' in body ? avatarColor(body) : user.color };
+  await env.DB.prepare('UPDATE users SET name = ?, color = ? WHERE id = ?').bind(next.name, next.color, user.id).run();
+  return next;
+}
+
+/** Borra de verdad, sin deleted_at: no queda nada en la base. De hijas a padres, en un solo lote. */
+async function deleteAccount(env: Env, user: Account, body: Body): Promise<Response> {
+  if (normalizeUsername(text(body, 'username')) !== user.username) throw badRequest('Escribe tu usuario para confirmar');
+  if (user.is_admin) throw new HttpError(409, 'last_admin', 'El administrador no puede borrar su cuenta: nadie podría invitar ni recuperar cuentas');
+
+  const own = ['sets', 'workout_exercises', 'workouts', 'routine_exercises', 'routines', 'exercise_secondary_muscles', 'exercises', 'muscle_targets', 'settings', 'sessions', 'invites'];
+  await env.DB.batch([
+    ...own.map((table) => env.DB.prepare(`DELETE FROM ${table} WHERE user_id = ?`).bind(user.id)),
+    env.DB.prepare('DELETE FROM login_attempts WHERE key IN (?, ?)').bind(`user:${user.username}`, `reset:${user.username}`),
+    env.DB.prepare('DELETE FROM users WHERE id = ?').bind(user.id),
+  ]);
+  return noContent({ 'Set-Cookie': expiredCookie() });
+}
+
 async function listSessions(env: Env, { user, sessionId }: Session): Promise<SessionInfo[]> {
   const { results } = await env.DB.prepare(
     'SELECT id, device, created_at, last_seen_at FROM sessions WHERE user_id = ? AND expires_at > ? ORDER BY last_seen_at DESC',
@@ -194,11 +218,19 @@ async function newRecovery(): Promise<{ code: string; hash: string }> {
 function newAccount(body: Body): { username: string; name: string; color: AvatarColor; password: string } {
   const username = normalizeUsername(text(body, 'username'));
   if (!USERNAME_RULE.test(username)) throw badRequest('El usuario debe tener de 3 a 20 caracteres: letras sin acento, números, punto o guion bajo');
+  return { username, name: displayName(body), color: body.color === undefined ? 'yellow' : avatarColor(body), password: derivedPassword(body, 'password') };
+}
+
+function displayName(body: Body): string {
   const name = text(body, 'name').trim();
   if (!name || name.length > NAME_MAX) throw badRequest(`El nombre debe tener entre 1 y ${NAME_MAX} caracteres`);
-  const color = (body.color ?? 'yellow') as AvatarColor;
+  return name;
+}
+
+function avatarColor(body: Body): AvatarColor {
+  const color = body.color as AvatarColor;
   if (!AVATAR_COLORS.includes(color)) throw badRequest('Ese color no existe');
-  return { username, name, color, password: derivedPassword(body, 'password') };
+  return color;
 }
 
 function text(body: Body, field: string): string {

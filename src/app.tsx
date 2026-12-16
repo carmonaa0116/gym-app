@@ -1,11 +1,16 @@
 import { BarChart3, Dumbbell, History, ListChecks, X } from 'lucide-react';
 import { useEffect } from 'react';
+import { accessStore } from './data/access';
+import { openSavedAccess } from './data/account';
 import { ensureDefaults } from './data/actions';
 import { startSyncLoop, syncStatus } from './data/sync-runner';
 import { ConfirmHost, cx } from './components/ui';
 import { restStore } from './lib/rest-timer';
-import { goTab, overlayStore, tabStore, type Tab } from './lib/nav';
+import { closeOverlay, goTab, overlayStore, tabStore, type Tab } from './lib/nav';
+import { ACCOUNT } from './lib/prefs';
 import { dismissToast, toastStore } from './lib/toast';
+import { AccountScreen } from './features/account/AccountScreen';
+import { AuthScreen } from './features/account/AuthScreen';
 import { AnalyticsScreen } from './features/analytics/AnalyticsScreen';
 import { HistoryScreen } from './features/history/HistoryScreen';
 import { WorkoutDetail } from './features/history/WorkoutDetail';
@@ -48,7 +53,26 @@ function Toasts() {
   );
 }
 
-export function App() {
+/** Decide qué se ve según quién haya entrado. Al cambiar de cuenta se monta todo de nuevo, con su propia base. */
+export function Root() {
+  const access = accessStore.use();
+  useEffect(() => {
+    void openSavedAccess();
+    // Otra pestaña ha entrado o salido: se recarga para no seguir con los datos de otra persona
+    const onStorage = (e: StorageEvent) => {
+      const id = (json: string | null) => (json ? (JSON.parse(json) as { id: string }).id : null);
+      if (e.key === ACCOUNT && id(e.oldValue) !== id(e.newValue)) location.reload();
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
+
+  if (access.kind === 'loading') return null;
+  if (access.kind === 'none') return <><AuthScreen /><Toasts /><ConfirmHost /></>;
+  return <App key={access.kind === 'account' ? access.account.id : 'legacy'} />;
+}
+
+function App() {
   const tab = tabStore.use();
   const overlays = overlayStore.use();
   const top = overlays.at(-1);
@@ -69,6 +93,8 @@ export function App() {
         {top && (
           <div className="absolute inset-0 z-20 bg-bg">
             {top.kind === 'settings' && <SettingsScreen />}
+            {top.kind === 'account' && <AccountScreen />}
+            {top.kind === 'auth' && <AuthScreen start={top.view} onBack={closeOverlay} />}
             {top.kind === 'routine' && <RoutineEditor key={top.id ?? 'new'} id={top.id} />}
             {top.kind === 'exercise' && <ExerciseEditor key={top.id ?? 'new'} id={top.id} />}
             {top.kind === 'workout' && <WorkoutDetail key={top.id} id={top.id} />}

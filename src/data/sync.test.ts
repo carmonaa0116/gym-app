@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { writeRows, updateRows } from './repo';
 import { countPending, syncOnce, SyncError } from './sync';
-import { apiKey, baseUrl, entryRow, exerciseRow, freshDb, server, setRow, workoutRow } from './testkit';
+import { baseUrl, cookie, entryRow, exerciseRow, freshDb, server, setRow, workoutRow } from './testkit';
 
-const deps = (db = freshDb(), extra: Partial<Parameters<typeof syncOnce>[0]> = {}) => ({ db, baseUrl: baseUrl(), getKey: () => apiKey(), ...extra });
+const deps = (db = freshDb(), extra: Partial<Parameters<typeof syncOnce>[0]> = {}) => ({ db, baseUrl: baseUrl(), headers: cookie, ...extra });
 const uid = () => crypto.randomUUID();
 
 describe('sincronización con el Worker real', () => {
@@ -77,15 +77,15 @@ describe('sincronización con el Worker real', () => {
     expect((await b.db.exercises.get(id))?.deleted_at).toBeGreaterThan(0);
   });
 
-  it('con la clave incorrecta avisa y no pierde nada', async () => {
-    const a = deps(freshDb(), { getKey: () => 'mala' });
+  it('con la sesión caducada avisa y no pierde nada', async () => {
+    const a = deps(freshDb(), { headers: () => ({ Cookie: '__Host-gym=caducada' }) });
     await writeRows({ exercises: [exerciseRow(uid())] }, a.db);
     await expect(syncOnce(a)).rejects.toMatchObject({ kind: 'auth' });
     expect(await countPending(a.db)).toBe(1);
   });
 
-  it('sin clave guardada no intenta nada', async () => {
-    await expect(syncOnce(deps(freshDb(), { getKey: () => null }))).rejects.toBeInstanceOf(SyncError);
+  it('sin cuenta no intenta nada', async () => {
+    await expect(syncOnce(deps(freshDb(), { headers: () => null }))).rejects.toBeInstanceOf(SyncError);
   });
 
   it('sin conexión deja todo pendiente para reintentar', async () => {

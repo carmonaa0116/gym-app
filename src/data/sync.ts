@@ -11,7 +11,7 @@ import { db as defaultDb, pkOf, SYNC_TABLES, type GymDB } from './db';
 /** El Worker rechaza cuerpos de más de 1 MB */
 const MAX_BATCH_BYTES = 700_000;
 
-type Kind = 'nokey' | 'auth' | 'rejected' | 'offline' | 'server';
+type Kind = 'noaccount' | 'auth' | 'rejected' | 'offline' | 'server';
 export class SyncError extends Error {
   constructor(readonly kind: Kind, message: string) {
     super(message);
@@ -21,7 +21,8 @@ export class SyncError extends Error {
 export interface SyncDeps {
   db?: GymDB;
   baseUrl?: string;
-  getKey: () => string | null;
+  /** Cabeceras que dicen quién soy. null = aún no hay cuenta. La cookie la añade el navegador. */
+  headers: () => Record<string, string> | null;
   fetchFn?: typeof fetch;
 }
 
@@ -88,8 +89,8 @@ async function apply(db: GymDB, res: SyncResponse, sent: Batch['sent']): Promise
 
 export async function syncOnce(deps: SyncDeps): Promise<{ pushed: number; pulled: number }> {
   const db = deps.db ?? defaultDb;
-  const key = deps.getKey();
-  if (!key) throw new SyncError('nokey', 'Falta la clave de acceso');
+  const identity = deps.headers();
+  if (!identity) throw new SyncError('noaccount', 'Falta crear la cuenta');
   const doFetch = deps.fetchFn ?? fetch;
 
   const post = async (body: unknown): Promise<SyncResponse> => {
@@ -97,13 +98,14 @@ export async function syncOnce(deps: SyncDeps): Promise<{ pushed: number; pulled
     try {
       res = await doFetch(`${deps.baseUrl ?? ''}/api/sync`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-API-KEY': key },
+        headers: { 'Content-Type': 'application/json', ...identity },
         body: JSON.stringify(body),
       });
     } catch {
       throw new SyncError('offline', 'Sin conexión');
     }
-    if (res.status === 401) throw new SyncError('auth', 'Clave incorrecta');
+    // 409: en este navegador ha entrado otra persona. Sus datos y estos no se mezclan
+    if (res.status === 401 || res.status === 409) throw new SyncError('auth', 'Vuelve a entrar para sincronizar');
     if (!res.ok) {
       const detail = await res.json().then((j: any) => j?.error?.message as string | undefined, () => undefined);
       throw new SyncError(res.status < 500 ? 'rejected' : 'server', detail ?? `Error ${res.status}`);

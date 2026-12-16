@@ -1,5 +1,5 @@
 import { authenticate, requireSameOrigin, type Session } from './lib/auth';
-import { errorResponse, json, notFound, type Env } from './lib/http';
+import { errorResponse, HttpError, json, notFound, type Env } from './lib/http';
 import { exerciseProgress, overview } from './routes/analytics';
 import { account, publicAuth } from './routes/auth';
 import { crud } from './routes/crud';
@@ -33,6 +33,9 @@ async function route(request: Request, env: Env): Promise<Response> {
   }
 
   const session = await authenticate(request, env);
+  // El móvil dice de quién son los datos que tiene abiertos. Solo se compara: nunca decide de quién son las filas
+  const expected = request.headers.get('X-Account');
+  if (expected && expected !== session.user.id) throw new HttpError(409, 'other_account', 'En este navegador se ha entrado con otra cuenta');
   const response = await privateRoute(request, env, url, segments, session);
   if (session.setCookie && !response.headers.has('Set-Cookie')) response.headers.append('Set-Cookie', session.setCookie);
   return response;

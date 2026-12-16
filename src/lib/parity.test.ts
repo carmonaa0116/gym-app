@@ -7,7 +7,7 @@ import type { ExerciseProgress, Overview, Range } from '../../shared/types';
 import { computeOverview, computeProgress, shiftDay, type MetricsData } from '../../shared/metrics';
 import { writeRows } from '../data/repo';
 import { syncOnce } from '../data/sync';
-import { apiKey, baseUrl, entryRow, exerciseRow, freshDb, server, setRow, workoutRow } from '../data/testkit';
+import { baseUrl, cookie, entryRow, exerciseRow, freshDb, server, setRow, workoutRow } from '../data/testkit';
 
 const TODAY = '2026-12-16'; // miércoles
 const db = freshDb();
@@ -61,7 +61,7 @@ beforeAll(async () => {
   sets.push(setRow('par-s-borrado', 'par-we-borrado', 0, { weight_kg: 500, reps: 5 }));
 
   await writeRows({ exercises, workouts, workout_exercises: entries, sets }, db);
-  await syncOnce({ db, baseUrl: baseUrl(), getKey: () => apiKey() }); // sube los datos y baja los grupos musculares
+  await syncOnce({ db, baseUrl: baseUrl(), headers: cookie }); // sube los datos y baja los grupos musculares
 });
 
 describe('paridad de métricas: app contra Worker', () => {
@@ -95,7 +95,7 @@ describe('exportación local', () => {
   it('el CSV del móvil es idéntico al del servidor', async () => {
     const { buildCsv, loadTables } = await import('../data/export');
     // fetch().text() descarta el BOM al decodificar: se lee en bruto para compararlo también
-    const raw = await fetch(`${baseUrl()}/api/export?format=csv`, { headers: { 'X-API-KEY': apiKey() } }).then((r) => r.arrayBuffer());
+    const raw = await fetch(`${baseUrl()}/api/export?format=csv`, { headers: cookie() }).then((r) => r.arrayBuffer());
     const remote = new TextDecoder('utf-8', { ignoreBOM: true }).decode(raw);
     const local = buildCsv(await loadTables(db));
     expect(local.split('\r\n').length).toBeGreaterThan(200);

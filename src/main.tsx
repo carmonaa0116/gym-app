@@ -1,6 +1,6 @@
 import { Component, StrictMode, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { App } from './app';
+import { Root } from './app';
 import './index.css';
 
 /** Si algo se rompe, en vez de una pantalla negra se ve qué pasó. Los datos siguen guardados en el móvil. */
@@ -25,7 +25,7 @@ class Boundary extends Component<{ children: ReactNode }, { error: Error | null 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <Boundary>
-      <App />
+      <Root />
     </Boundary>
   </StrictMode>,
 );

@@ -7,10 +7,11 @@ let n = 0;
 export const freshDb = () => new GymDB(`gym-test-${Date.now()}-${n++}`);
 
 export const baseUrl = () => process.env.E2E_BASE_URL!;
-export const apiKey = () => process.env.E2E_KEY!;
+/** Sesión del administrador de prueba (e2e/web-account.ts) */
+export const cookie = () => ({ Cookie: process.env.E2E_COOKIE! });
 
 export async function server<T = any>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(baseUrl() + path, { ...init, headers: { 'X-API-KEY': apiKey(), 'Content-Type': 'application/json', ...init?.headers } });
+  const res = await fetch(baseUrl() + path, { ...init, headers: { ...cookie(), 'Content-Type': 'application/json', ...init?.headers } });
   if (!res.ok) throw new Error(`${path} → ${res.status} ${await res.text()}`);
   return res.json() as Promise<T>;
 }

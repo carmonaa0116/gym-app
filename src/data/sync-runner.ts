@@ -1,10 +1,11 @@
 /** Sincroniza en segundo plano: al abrir, tras cada cambio, al volver la conexión y cada minuto. */
-import { getApiKey } from '../lib/prefs';
 import { createStore } from '../lib/store';
-import { countPending, syncOnce, SyncError } from './sync';
+import { identity } from './access';
+import { retireLegacy } from './legacy';
 import { onLocalWrite } from './repo';
+import { countPending, syncOnce, SyncError } from './sync';
 
-export type SyncState = 'idle' | 'syncing' | 'offline' | 'nokey' | 'auth' | 'error';
+export type SyncState = 'idle' | 'syncing' | 'offline' | 'noaccount' | 'auth' | 'error';
 export interface SyncStatus {
   state: SyncState;
   pending: number;
@@ -12,32 +13,40 @@ export interface SyncStatus {
   message: string | null;
 }
 
-export const syncStatus = createStore<SyncStatus>({ state: 'idle', pending: 0, lastAt: null, message: null });
+const INITIAL: SyncStatus = { state: 'idle', pending: 0, lastAt: null, message: null };
+export const syncStatus = createStore<SyncStatus>(INITIAL);
+export const resetSyncStatus = () => syncStatus.set(INITIAL);
 
-let running = false;
+const STATES = { offline: 'offline', auth: 'auth', noaccount: 'noaccount', rejected: 'error', server: 'error' } as const;
+
+let running: Promise<void> | null = null;
 let again = false;
 let timer: ReturnType<typeof setTimeout> | undefined;
 
-export async function syncNow(): Promise<void> {
-  if (running) { again = true; return; }
-  running = true;
+/** Termina cuando está todo sincronizado o se sabe por qué no (ver syncStatus). Nunca hay dos a la vez. */
+export function syncNow(): Promise<void> {
+  again = true;
+  running ??= (async () => {
+    while (again) {
+      again = false;
+      await runOnce();
+    }
+  })().finally(() => { running = null; });
+  return running;
+}
+
+async function runOnce(): Promise<void> {
   const set = (patch: Partial<SyncStatus>) => syncStatus.set((s) => ({ ...s, ...patch }));
   try {
-    if (!getApiKey()) { set({ state: 'nokey', pending: await countPending(), message: null }); return; }
-    set({ state: 'syncing', message: null });
-    await syncOnce({ getKey: getApiKey });
-    set({ state: 'idle', pending: await countPending(), lastAt: Date.now() });
-  } catch (error) {
+    if (identity()) set({ state: 'syncing', message: null });
+    await syncOnce({ headers: identity });
     const pending = await countPending();
-    if (error instanceof SyncError) {
-      const state: SyncState = error.kind === 'offline' ? 'offline' : error.kind === 'auth' ? 'auth' : error.kind === 'nokey' ? 'nokey' : 'error';
-      set({ state, pending, message: error.message });
-    } else {
-      set({ state: 'error', pending, message: error instanceof Error ? error.message : 'Error desconocido' });
-    }
-  } finally {
-    running = false;
-    if (again) { again = false; void syncNow(); }
+    set({ state: 'idle', pending, lastAt: Date.now() });
+    if (!pending) await retireLegacy();
+  } catch (error) {
+    const pending = await countPending().catch(() => 0);
+    const message = error instanceof Error ? error.message : 'Error desconocido';
+    set({ state: error instanceof SyncError ? STATES[error.kind] : 'error', pending, message });
   }
 }
 

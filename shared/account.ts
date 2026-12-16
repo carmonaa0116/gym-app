@@ -8,6 +8,23 @@ export type AvatarColor = (typeof AVATAR_COLORS)[number];
 
 export const normalizeUsername = (text: string) => text.trim().toLowerCase();
 
+/** Encuentra el código aunque se pegue el mensaje de WhatsApp entero. null = no hay ninguno. */
+export function findCode(text: string): string | null {
+  const match = /(?<![0-9a-z])[0-9a-z]{4}([- ]?)[0-9a-z]{4}\1[0-9a-z]{4}\1[0-9a-z]{4}(?![0-9a-z])/i.exec(text);
+  // Cuatro palabras de cuatro letras no son un código: hace falta un guion, una cifra o mayúsculas
+  return match && /[-\d]|^[^a-z]+$/.test(match[0]) ? match[0].toUpperCase() : null;
+}
+
+/** Qué falla en estos datos, en palabras para la persona. null = todo bien. */
+export function accountProblem({ username, name, password }: { username?: string; name?: string; password?: string }): string | null {
+  if (name !== undefined && (!name.trim() || name.trim().length > NAME_MAX)) return 'Escribe tu nombre';
+  if (username !== undefined && !USERNAME_RULE.test(normalizeUsername(username))) {
+    return 'El usuario debe tener de 3 a 20 caracteres: letras sin acento, números, punto o guion bajo';
+  }
+  if (password !== undefined && password.length < PASSWORD_MIN) return `La contraseña debe tener al menos ${PASSWORD_MIN} caracteres`;
+  return null;
+}
+
 export interface Account {
   id: string;
   username: string;

@@ -15,13 +15,13 @@ npm run dev:api         # terminal 1: API en http://localhost:8787
 npm run dev             # terminal 2: app en http://localhost:5173 (reenvía /api al Worker)
 ```
 
-Abre `http://localhost:5173`, pulsa el engranaje (arriba a la derecha) y pega `clave-local` en **Ajustes → Clave de acceso**.
-Sin clave la app funciona igual: guarda todo en el móvil y sincroniza cuando la pongas.
+Abre `http://localhost:5173` y pulsa **Crear cuenta**. La primera cuenta es la del administrador: en el campo del código
+pega la `API_KEY` (`clave-local`). Las demás se crean con las invitaciones que genera él en **Ajustes → tu cuenta**.
 
 ```bash
 npm test                # pruebas del Worker contra el motor real de D1
-npm run test:web        # 51 pruebas: datos locales, sincronización y paridad con el Worker
-npm run test:e2e        # entreno completo en Chrome real (compila antes; usa /usr/bin/google-chrome o CHROME_PATH)
+npm run test:web        # datos locales, cuentas, sincronización y paridad con el Worker
+npm run test:e2e        # entreno completo y cuentas en Chrome real (compila antes; usa /usr/bin/google-chrome o CHROME_PATH)
 npm run typecheck
 npm run build           # genera dist/ con la app y el service worker
 ```
@@ -33,8 +33,10 @@ Los iconos se regeneran con `npm run icons` (necesita Python con Pillow).
 
 - **Local primero**: la app lee y escribe en IndexedDB (Dexie); la sincronización con el Worker va en segundo plano
   (al abrir, 1,5 s después de cada cambio, al recuperar red, al volver a la app y cada minuto).
-- `src/data/` datos y sincronización · `src/lib/` utilidades (descanso, formato, progresión) · `src/features/` pantallas
-  (`train`, `routines`, `history`, `analytics`, `settings`) · `shared/metrics.ts` cálculos de análisis compartidos con el Worker.
+- **Una base por usuario** (`gym-<id>`): al cambiar de cuenta nunca se mezclan. Con la sesión caducada o sin red se entrena igual, y
+  cerrar sesión solo borra los datos del móvil cuando todo está subido (`src/data/account.ts`).
+- `src/data/` datos, cuentas y sincronización · `src/lib/` utilidades (descanso, formato, progresión) · `src/features/` pantallas
+  (`account`, `train`, `routines`, `history`, `analytics`, `settings`) · `shared/metrics.ts` cálculos de análisis compartidos con el Worker.
 - Las métricas del móvil y las del Worker salen de las mismas reglas; `src/lib/parity.test.ts` comprueba que dan los mismos números.
 - iPhone: Safari no permite vibrar, así que el fin del descanso suena y parpadea toda la pantalla. El descanso guarda su hora de fin,
   de modo que sigue bien si bloqueas el móvil.
@@ -66,7 +68,8 @@ La cabecera `X-API-KEY` solo funciona hasta que el administrador crea su cuenta.
 | `POST /api/auth/register` | Alta con invitación. Devuelve el código de recuperación |
 | `POST /api/auth/login` · `logout` | Entrar y salir |
 | `POST /api/auth/reset` | Contraseña olvidada: usuario, código y contraseña nueva |
-| `GET /api/auth/me` · `sessions` · `DELETE sessions/:id` | Mi cuenta y mis dispositivos |
+| `GET`, `PATCH`, `DELETE /api/auth/me` | Mi cuenta: verla, cambiar nombre y color, borrarla |
+| `GET /api/auth/sessions` · `DELETE /:id` | Mis dispositivos |
 | `POST /api/auth/password` · `recovery` | Cambiar la contraseña o el código de recuperación, con la contraseña actual |
 | `GET`, `POST /api/invites` · `DELETE /:id` | Invitaciones (7 días) y códigos de contraseña (24 h). Solo administrador |
 

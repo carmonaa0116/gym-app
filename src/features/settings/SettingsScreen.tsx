@@ -1,5 +1,5 @@
-import { Check, Download, RefreshCw } from 'lucide-react';
-import { useState } from 'react';
+import { Check, ChevronRight, Download, RefreshCw } from 'lucide-react';
+import { accessStore } from '../../data/access';
 import { loadStarterExercises } from '../../data/actions';
 import { buildCsv, buildJson, loadTables, saveFile } from '../../data/export';
 import { useExercises, useMuscles, useSetting } from '../../data/queries';
@@ -7,34 +7,42 @@ import { saveSetting, updateRows } from '../../data/repo';
 import { syncNow, syncStatus } from '../../data/sync-runner';
 import { Button, cx, Field, inputClass, NumberInput, Page } from '../../components/ui';
 import { fmtDuration } from '../../lib/format';
-import { closeOverlay } from '../../lib/nav';
-import { getApiKey, setApiKey } from '../../lib/prefs';
+import { closeOverlay, openOverlay } from '../../lib/nav';
 import { toast } from '../../lib/toast';
+import { Avatar } from '../account/parts';
 
 const PLATES = [25, 20, 15, 10, 5, 2.5, 1.25, 0.5];
 
 const STATE_TEXT = {
-  idle: 'Todo guardado en tu servidor',
+  idle: 'Todo guardado en tu cuenta',
   syncing: 'Sincronizando…',
   offline: 'Sin conexión: se enviará al volver',
-  nokey: 'Falta la clave de acceso',
-  auth: 'La clave no es correcta',
+  noaccount: 'Crea tu cuenta para guardar en la nube',
+  auth: 'Vuelve a entrar para sincronizar',
   error: 'No se pudo sincronizar',
 } as const;
 
+function AccountCard() {
+  const access = accessStore.use();
+  const account = access.kind === 'account' ? access.account : null;
+  return (
+    <button onClick={() => openOverlay(account ? { kind: 'account' } : { kind: 'auth', view: 'claim' })} className="flex min-h-20 w-full items-center gap-4 rounded-2xl bg-surface p-4 text-left active:bg-raised">
+      {account && <Avatar name={account.name} color={account.color} />}
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-lg font-extrabold">{account?.name ?? 'Crea tu cuenta'}</span>
+        <span className="block truncate text-sm text-dim">{account ? `@${account.username} · contraseña, dispositivos y salir` : 'Tus entrenos pasan a ella y no se pierde nada'}</span>
+      </span>
+      <ChevronRight size={20} className="text-faint" />
+    </button>
+  );
+}
+
 export function SettingsScreen() {
   const status = syncStatus.use();
-  const [key, setKey] = useState(getApiKey() ?? '');
   const bodyweight = useSetting<number | null>('bodyweight_kg', null);
   const plates = useSetting<number[]>('plates', [25, 20, 15, 10, 5, 2.5, 1.25]);
   const muscles = useMuscles();
   const exercises = useExercises();
-
-  const saveKey = () => {
-    setApiKey(key);
-    toast(key.trim() ? 'Clave guardada' : 'Clave borrada');
-    void syncNow();
-  };
 
   const exportAs = async (format: 'json' | 'csv') => {
     const content = format === 'json' ? await buildJson() : buildCsv(await loadTables());
@@ -50,6 +58,8 @@ export function SettingsScreen() {
   return (
     <Page title="Ajustes" onBack={closeOverlay}>
       <div className="space-y-8 px-4 pb-12 pt-5">
+        <AccountCard />
+
         <section aria-label="Sincronización" className="space-y-3">
           <h2 className="text-lg font-extrabold">Sincronización</h2>
           <div className="rounded-2xl bg-surface p-4">
@@ -64,10 +74,6 @@ export function SettingsScreen() {
             {status.message && status.state !== 'idle' && <p className="mt-1 text-sm text-faint">{status.message}</p>}
             <Button className="mt-3" onClick={() => void syncNow()} disabled={status.state === 'syncing'}><RefreshCw size={18} />Sincronizar ahora</Button>
           </div>
-          <Field label="Clave de acceso" hint="La que guardaste con wrangler secret put API_KEY. Solo se guarda en este móvil.">
-            <input type="password" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} value={key} onChange={(e) => setKey(e.target.value)} className={inputClass} placeholder="Pega aquí tu clave" />
-          </Field>
-          <Button tone="primary" onClick={saveKey} disabled={key.trim() === (getApiKey() ?? '')}>Guardar clave</Button>
         </section>
 
         <section aria-label="Peso corporal" className="space-y-3">
