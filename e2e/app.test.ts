@@ -123,3 +123,12 @@ describe('entreno completo en el móvil', () => {
     expect(errors).toEqual([]);
   });
 });
+
+it('se vuelve a abrir, con red y sin ella', async () => {
+  await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
+  await page.reload();
+  await page.getByText('Entreno libre').waitFor();
+  await context.setOffline(true);
+  await page.reload();
+  await page.getByText('Entreno libre').waitFor();
+});
